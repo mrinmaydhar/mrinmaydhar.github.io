@@ -2,8 +2,7 @@
 
 Static site hosted on Cloudflare Workers Static Assets. [web/](web/) contains
 the landing page and assets; [resume/](resume/) contains the LaTeX resume and PDF
-viewer. The custom domains use Workers. GitHub Pages remains enabled as a rollback
-origin until its separately approved shutdown.
+viewer. The custom domains use Workers. GitHub Pages is disabled.
 
 ## Contributions and CI
 
@@ -24,8 +23,7 @@ The required **Pre-merge Quality Gate** passes only if both jobs succeed:
 - **Lint, security, and tests** runs the same [pre-commit hooks](.pre-commit-config.yaml)
   used locally: actionlint/ShellCheck and zizmor check changed workflows,
   check-jsonschema validates the Renovate config, and Node tests cover site
-  verification and legacy TLS recovery. Hook/gate configuration changes and manual runs
-  execute all hooks.
+  verification. Hook/gate configuration changes and manual runs execute all hooks.
   Gitleaks scans full commit history, including secrets added and later removed.
 - **Build site** runs the same [build](.github/workflows/build-site.yml) as
   deployment: it compiles the resume when its inputs change, validates a Workers
@@ -51,23 +49,22 @@ git diff --check
 ```
 
 Normal commits scan staged changes for secrets; the manual commands also check
-uncommitted files and history. Site/TLS tests mock network calls. Offline zizmor does
-not audit upstream dependencies; passing checks is not a security guarantee.
+uncommitted files and history. Site verification tests mock network calls.
+Offline zizmor does not audit upstream dependencies; passing checks is not a
+security guarantee.
 
 ## Deployment configuration
 
-Keep the existing **Settings -> Environments -> github-pages** environment during
-migration. Its name does not select a hosting provider. It permits only `main`.
+Keep the existing **Settings -> Environments -> github-pages** environment.
+Its name does not select a hosting provider. It permits only `main`.
 The deployment uses its secret and variable without exposing either to PR jobs.
 
 | Kind | Name | Purpose |
 |---|---|---|
 | Repository variable | `SITE_DOMAIN` | Canonical hostname, `mrinmaydhar.com`; must match the routes in `wrangler.jsonc` |
-| Repository variable | `WORKERS_PRODUCTION_ENABLED` | Set to exactly `true` only after approval of the domain switch; absent/false blocks Workers deployment |
+| Repository variable | `WORKERS_PRODUCTION_ENABLED` | Set to exactly `true` for production deployment and the daily monitor; absent/false pauses them without unpublishing the site |
 | `github-pages` environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID, not the zone ID; this is not a credential |
 | `github-pages` environment secret | `CLOUDFLARE_API_TOKEN` | **Account -> Workers -> Admin**, limited to the owning account; **Zone -> Zone -> Read**, limited to this domain |
-| Temporary repository variable | `CLOUDFLARE_ZONE_ID` | Retained for migration and legacy recovery code until cleanup |
-| Legacy `github-pages` environment secret | `PAGES_RECOVERY_TOKEN` | Retained only until the approved switch is verified; not used by Workers deployment |
 
 Keep the token out of repository secrets: eligible workflows on other
 same-repository branches can access repository secrets. Environment secrets are
@@ -75,16 +72,16 @@ restricted by the environment's branch policy. The account ID can be an
 environment variable because it is not a password. Do not select the legacy
 **Workers Scripts** permission.
 
-Normal static-asset deployment does not need DNS Read, DNS Edit, or Cache Purge.
-The one-time migration uses temporary zone-scoped DNS Read, DNS Write/Edit, and
-Dynamic URL Redirects Write permissions. Remove these after the verified switch.
-The legacy TLS workflows must remain disabled during migration, especially while
-the token has DNS Write access.
+Normal static-asset deployment does not need DNS Read, DNS Write/Edit, Cache Purge,
+or Dynamic URL Redirects Write. Remove the temporary migration permissions from
+the Cloudflare token. Keep Workers Admin and Zone Read. Keep the existing `www`
+redirect rule; removing token permission does not remove the rule. The old
+GitHub recovery PAT is no longer needed; revoke it if no other service uses it.
 
 Keep the Workers **Free** plan. Static assets need no Worker application script,
 database, or paid service. The browser-facing certificates are managed by
 Cloudflare. Keep **Full (strict)** enabled; no external GitHub origin certificate
-is used after the switch.
+is used.
 
 ### When workflows run
 
@@ -93,15 +90,11 @@ is used after the switch.
 | [CI Gate](.github/workflows/checks.yml) | PR to `main`, or manual |
 | [Deploy Site](.github/workflows/deploy.yml) | Relevant pushes to `main` after production activation; manual runs require `DEPLOY_PRODUCTION` |
 | [Monitor Public Site](.github/workflows/monitor-site.yml) | Daily at 03:17 UTC, or manual, after production activation |
-| [Legacy TLS monitor](.github/workflows/monitor-tls-cert.yml) | Disabled; retained for approved cleanup |
-| [Legacy TLS recovery](.github/workflows/recover-tls-cert.yml) | Disabled and blocked when production activation is `true`; retained for approved cleanup |
 
-Merging this preparation alone does not deploy to Workers or change DNS. Once
-approved and activated, deployment uploads a new asset version and attaches the
-two custom domains from [wrangler.jsonc](wrangler.jsonc). Existing ordinary CNAMEs
-must be removed first: Wrangler's DNS override applies only to Worker-owned
-records, not the current GitHub Pages CNAMEs. Do not activate production before
-recording DNS and getting the owner's approval.
+Deployment uploads a new asset version and maintains the two Worker custom
+domains from [wrangler.jsonc](wrangler.jsonc). Do not recreate the old GitHub Pages
+CNAMEs: ordinary CNAMEs conflict with Worker custom domains. No workflow resets a
+GitHub certificate, toggles DNS proxy settings, or edits the `www` redirect rule.
 
 The required PR gate validates the build before merge. Automatic deployment
 responds to site, resume, npm dependency, Wrangler, verifier, and build/deployment
@@ -115,7 +108,7 @@ a missing/evicted cache trigger compilation. Missing/empty PDFs fail the build.
 PR caches are scoped to the PR, so `main` recompiles once after merging resume
 changes. Delete the matching Actions cache to force recompilation.
 
-## Approved domain switch
+## Hosting and local validation
 
 The approved switch completed on 2026-11-30. Production deployment
 [46409277981](https://github.com/mrinmaydhar/mrinmaydhar.github.io/actions/runs/46409277981)
@@ -126,68 +119,14 @@ verified. `WORKERS_PRODUCTION_ENABLED` is `true`.
 
 Only the two original Pages CNAMEs were deleted. The removal check confirmed all
 eight unrelated DNS records unchanged: two MX, five TXT, and one other CNAME.
-The old TLS workflows are disabled. GitHub Pages remains enabled; its shutdown
-and removal of legacy/temporary code and credentials need separate approval.
+GitHub Pages is disabled. The legacy TLS recovery and temporary migration code
+have been removed. The deployment needs no GitHub Pages PAT or zone ID.
 
 Wrangler is pinned in [package.json](package.json) and the npm lockfile. Use
 `npm ci`, then `npx --no-install wrangler deploy --dry-run` and
 `node .github/scripts/verify-build.cjs` with the built site in `public/` for local
 validation without publishing. Use the approved `main` workflow for real
 deployments: the configured routes include the live apex and `www`.
-
-The first-production switch procedure is retained below for reference. Do not
-repeat the CNAME-removal operation after the switch:
-
-1. Get the owner's approval to merge the production PR. Leave
-   `WORKERS_PRODUCTION_ENABLED` unset until the separate switch approval.
-2. Record the current apex and `www` DNS records, including target, TTL, and proxy
-   state. API-based recording needs temporary **DNS Read** for this zone. Do not
-   grant DNS Edit or Cache Purge by default. Removing the two original Pages
-   CNAMEs needs separate approval and temporary DNS Write/Edit for this zone.
-3. Get explicit approval for the domain switch. Stop the legacy TLS monitor and
-   recovery workflows, and check that no recovery job is still running.
-4. Create a free Cloudflare **Single Redirect** rule:
-   - Match hostname `www.mrinmaydhar.com`.
-   - Use a dynamic destination:
-     `concat("https://mrinmaydhar.com", http.request.uri.path)`.
-   - Use status **301** and enable **Preserve query string**.
-   - Do not enable a paid service. If automation needs rule-edit permission,
-     request it separately; Workers Admin does not imply access to zone rules.
-5. After explicit approval, remove only the two saved Pages CNAMEs with the
-   guarded helper described below. Keep all other DNS records, including MX and
-   TXT records. Downtime can occur until the custom domains are attached.
-   Set repository variable `WORKERS_PRODUCTION_ENABLED=true`. Run **Deploy Site**
-   from `main` with `confirm=DEPLOY_PRODUCTION` to attach the custom domains.
-6. Confirm the deployment checks and inspect the website and resume on the live
-   domain. Confirm the `www` redirect preserves paths and query strings.
-7. Get approval to disable GitHub Pages. Keep it available until these checks pass.
-   Then remove the legacy monitor/recovery workflows, their scripts/tests, the
-   unused zone variable, and the PAT secret in a cleanup PR. Revoke the PAT if no
-   other service uses it. Remove temporary token permissions.
-
-The temporary [domain setup workflow](.github/workflows/setup-workers-domain.yml)
-supports `inspect` with confirmation `CHECK`, and `create-redirect` with
-confirmation `CREATE_REDIRECT`. The separately approved `remove-pages-cnames`
-mode requires `REMOVE_PAGES_CNAMES`. It runs only on `main` in the protected
-environment. All modes record only the two site CNAMEs in a seven-day Actions
-artifact. Inspection does not change settings. Redirect creation requires a saved
-backup and stops if existing active rules need review. Neither mode writes DNS.
-The removal mode checks the two original record IDs, hostnames, CNAME targets,
-TTL, and proxy settings, then rechecks each exact ID before its individual DELETE.
-It refuses other IDs or record types. It compares all other DNS records before
-and after deletion, including paginated MX/TXT records. The artifact includes
-counts by type, not the contents of unrelated records. A failed check stops the
-operation; it does not automatically retry deletion or restore DNS.
-No mode replaces other rules, changes SSL mode, activates production, or disables Pages.
-Inspection/redirect setup needs temporary zone-scoped **DNS Read** and **Dynamic URL Redirects Write**
-(called **Edit** in some dashboard views), in addition to the deployment token's
-existing permissions. Removal also requires **DNS Write/Edit**. Remove this workflow, its helper/test, and the temporary
-permissions after the verified switch and approved cleanup.
-
-If a switch check fails, stop and report it. Do not reset the domain repeatedly.
-Disabling the activation variable does not restore DNS. Restore the recorded
-records only after rollback approval. The environment can retain its current name
-without affecting hosting; moving it later must preserve its branch restrictions.
 
 ## Public-site verification
 
@@ -229,12 +168,6 @@ Actions and pre-commit hooks are pinned to commit SHAs with exact version commen
 - The **Dependency Dashboard** issue lists updates waiting out the 7 days, major
   updates awaiting review, and lookup or config errors.
 
-The literal `v4` in `api.cloudflare.com/client/v4` is the Cloudflare REST API
-contract, not a pinned package or Action. Renovate cannot safely translate it to a
-future major API. The pinned GitHub Actions are updater-managed; Cloudflare request
-shape and DNS safety are covered by tests instead. Adding the Cloudflare SDK would
-add an install, lockfile, and update surface for only two read/patch operations.
-
 Limitations:
 
 - GitHub raises no security alerts for SHA-pinned Actions or hooks, so their fixes
@@ -245,70 +178,3 @@ Setup: install the Mend Renovate GitHub App for this repository only. With
 `.github/renovate.json` on `main`, Renovate skips its onboarding PR. Job logs are
 in the Mend Developer Portal. Dependabot alerts stay enabled because Renovate reads
 them; Dependabot security updates are off to avoid duplicate PRs.
-
-## Legacy GitHub Pages TLS recovery
-
-This code remains only until the approved switch is verified. Production
-activation blocks these jobs. The current Cloudflare token does not have the DNS
-permissions they require. Do not run recovery during migration.
-
-The monitor is **read-only**; it does not renew certificates, reset domains, change
-DNS, or lower Cloudflare security. It checks Pages certificate state, expiry within
-21 days, public HTTPS, `www` redirects, and each discovered GitHub Pages IPv4 origin.
-Origin addresses come from `<repository-owner>.github.io`, never the proxied custom
-domain. Logs report HTTP status and curl exit status separately.
-
-The public Cloudflare probe requests `/favicon.ico` with a unique query string. The
-query bypasses the CDN cache, so a 526 still surfaces. Cloudflare bot protection
-challenges automated HTML requests from CI runners but, by default, not static
-assets. A challenged probe (`cf-mitigated: challenge`) never reaches the origin, so
-the monitor fails with a specific message instead of reporting the site healthy.
-Keep static assets exempt from bot challenges.
-
-Cloudflare **526** means origin-certificate validation failed. Switching to **Full**
-hides that problem; retain **Full (strict)** and repair the origin certificate.
-
-When the monitor fails on `main`, it calls the recovery workflow automatically.
-The recovery first rechecks Pages and the origin certificate; an unrelated WAF,
-HTTP, DNS, or monitor failure ends without writes. It resets the custom domain only
-when Pages reports an expired certificate or `bad_authz`, or direct TLS verification
-reports a certificate error. The workflow then:
-
-1. Requires the configured Pages domain to be verified and unchanged. HTTPS
-   enforcement may be disabled during certificate renewal and is restored afterward.
-2. Requires both Cloudflare CNAMEs to point to `<repository-owner>.github.io`
-   before changing anything. It builds an allowlist from exactly those two record
-   IDs; unrelated records are never eligible. Cloudflare requests are limited to
-   list operations and a `PATCH` whose only field is the existing record's
-   `proxied` flag. The workflow never creates or deletes DNS records.
-3. Verifies the Pages PAT with a no-op update before changing any DNS record. A
-   403 stops recovery immediately and leaves both CNAMEs untouched. While a
-   certificate is provisioning, GitHub returns 404 (observed) or 409 (documented)
-   with "The certificate has not finished being issued". Only that exact
-   authorized-state response lets recovery continue. Any other response, including
-   a plain 404, fails closed.
-4. Temporarily makes the CNAMEs DNS-only, verifies that state through Cloudflare's
-   API, and waits up to 10 minutes for public DNS caches to reach Pages.
-5. Removes and immediately restores the Pages hostname without forcing HTTPS, then
-   waits up to an hour for a certificate covering apex and `www`.
-6. Waits up to about 5 minutes for both hostnames to verify directly against every
-   Pages origin without `--insecure`. It then enables Pages HTTPS enforcement,
-   retrying for up to about 5 minutes while GitHub reports the certificate as still
-   being issued. Other client errors stop recovery.
-7. Restores each record's original proxy state, including on failure, and verifies
-   that Cloudflare no longer returns 526. A challenged probe fails this check.
-
-Waits in steps 4–6 stop 80 minutes after recovery starts. That leaves time for
-rollback within the job's 120-minute timeout, because a runner timeout would skip it.
-
-The TLS monitor runs at most daily, and overlapping monitor/recovery runs queue so
-they cannot reset ACME state concurrently. A manual `Recover TLS Certificate` run on
-`main` requires the confirmation value `RECOVER` and still runs the same checks. The
-recovery never changes Cloudflare's SSL mode, and any failed rollback leaves the
-workflow failed rather than silently succeeding.
-
-If recovery keeps failing, inspect its summary and
-[GitHub's provisioning guidance](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https#troubleshooting-certificate-provisioning-certificate-not-yet-created-error)
-before manually retrying. Verify the domain-verification TXT record, remove
-conflicting A/AAAA records, and allow `letsencrypt.org` in any CAA policy. Repeated
-failures need escalation to GitHub Support or a move away from GitHub Pages.
