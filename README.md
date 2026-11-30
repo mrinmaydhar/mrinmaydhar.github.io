@@ -2,7 +2,8 @@
 
 Static site hosted on Cloudflare Workers Static Assets. [web/](web/) contains
 the landing page and assets; [resume/](resume/) contains the LaTeX resume and PDF
-viewer. The custom domains use Workers. GitHub Pages is disabled.
+viewer. The custom domains use Workers. GitHub Pages is unpublished, with its
+source set to GitHub Actions and no Pages publishing workflow.
 
 ## Contributions and CI
 
@@ -55,16 +56,17 @@ security guarantee.
 
 ## Deployment configuration
 
-Keep the existing **Settings -> Environments -> github-pages** environment.
-Its name does not select a hosting provider. It permits only `main`.
+Use the **Settings -> Environments -> production** environment.
+It permits only the `main` branch, independently of the repository ruleset that
+requires PRs and checks before changes can reach `main`.
 The deployment uses its secret and variable without exposing either to PR jobs.
 
 | Kind | Name | Purpose |
 |---|---|---|
 | Repository variable | `SITE_DOMAIN` | Canonical hostname, `mrinmaydhar.com`; must match the routes in `wrangler.jsonc` |
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | Set to exactly `true` for production deployment and the daily monitor; absent/false pauses them without unpublishing the site |
-| `github-pages` environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID, not the zone ID; this is not a credential |
-| `github-pages` environment secret | `CLOUDFLARE_API_TOKEN` | **Account -> Workers -> Admin**, limited to the owning account; **Zone -> Zone -> Read**, limited to this domain |
+| `production` environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID, not the zone ID; this is not a credential |
+| `production` environment secret | `CLOUDFLARE_API_TOKEN` | **Account -> Workers -> Admin**, limited to the owning account; **Zone -> Zone -> Read**, limited to this domain |
 
 Keep the token out of repository secrets: eligible workflows on other
 same-repository branches can access repository secrets. Environment secrets are
@@ -73,10 +75,10 @@ environment variable because it is not a password. Do not select the legacy
 **Workers Scripts** permission.
 
 Normal static-asset deployment does not need DNS Read, DNS Write/Edit, Cache Purge,
-or Dynamic URL Redirects Write. Remove the temporary migration permissions from
-the Cloudflare token. Keep Workers Admin and Zone Read. Keep the existing `www`
+or Dynamic URL Redirects Write. The Cloudflare token needs only Workers Admin and
+Zone Read. Keep the existing `www`
 redirect rule; removing token permission does not remove the rule. The old
-GitHub recovery PAT is no longer needed; revoke it if no other service uses it.
+GitHub recovery PAT and migration permissions are no longer used.
 
 Keep the Workers **Free** plan. Static assets need no Worker application script,
 database, or paid service. The browser-facing certificates are managed by
@@ -119,8 +121,10 @@ verified. `WORKERS_PRODUCTION_ENABLED` is `true`.
 
 Only the two original Pages CNAMEs were deleted. The removal check confirmed all
 eight unrelated DNS records unchanged: two MX, five TXT, and one other CNAME.
-GitHub Pages is disabled. The legacy TLS recovery and temporary migration code
-have been removed. The deployment needs no GitHub Pages PAT or zone ID.
+GitHub Pages is unpublished. Keep its source set to GitHub Actions, not branch
+publishing, so ordinary merges do not trigger the built-in Pages deployment.
+The legacy TLS recovery and temporary migration code have been removed.
+The deployment needs no GitHub Pages PAT or zone ID.
 
 Wrangler is pinned in [package.json](package.json) and the npm lockfile. Use
 `npm ci`, then `npx --no-install wrangler deploy --dry-run` and

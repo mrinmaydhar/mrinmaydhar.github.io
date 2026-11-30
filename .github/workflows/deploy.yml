@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: github-pages
+      name: production
       url: https://${{ vars.SITE_DOMAIN }}
     permissions:
       contents: read
@@ -81,7 +81,7 @@ jobs:
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Set CLOUDFLARE_API_TOKEN in the github-pages environment."
+            echo "::error::Set CLOUDFLARE_API_TOKEN in the production environment."
             exit 1
           fi
           if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-fA-F]{32}$ ]]; then
