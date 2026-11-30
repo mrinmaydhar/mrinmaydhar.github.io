@@ -3,6 +3,12 @@ name: CI Gate
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - '.pre-commit-config.yaml'
+      - '.github/ci-requirements.txt'
+      - '.github/workflows/checks.yml'
   workflow_dispatch:
 
 permissions: {}
@@ -12,8 +18,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Check whether site validation is needed
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build-required: ${{ steps.changes.outputs.required }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for changes outside documentation
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          required=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            if git diff --quiet --no-renames "${BASE_SHA:?Missing PR base SHA}...${HEAD_SHA:?Missing PR head SHA}" -- \
+              . ':(exclude)README.md' ':(exclude)docs/**'; then
+              required=false
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then
+                exit "$status"
+              fi
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   hooks:
-    name: Lint, security, and tests
+    name: ${{ github.event_name == 'push' && 'Warm shared tool cache' || 'Lint, security, and tests' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -22,7 +65,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           persist-credentials: false
 
       - name: Set up latest Python 3
@@ -51,7 +94,12 @@ jobs:
           go version
           shellcheck --version
 
+      - name: Warm shared hook environments
+        if: ${{ github.event_name == 'push' }}
+        run: pre-commit install-hooks
+
       - name: Run shared pre-commit checks
+        if: ${{ github.event_name != 'push' }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -72,31 +120,42 @@ jobs:
           fi
 
       - name: Scan full commit history for secrets
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: pre-commit run gitleaks-history --hook-stage manual --all-files
 
   build:
     name: Build site
+    needs: changes
+    if: ${{ needs.changes.outputs.build-required == 'true' }}
     uses: ./.github/workflows/build-site.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
     permissions:
       contents: read
 
   gate:
     name: Pre-merge Quality Gate
-    if: ${{ always() }}
-    needs: [hooks, build]
+    if: ${{ always() && github.event_name != 'push' }}
+    needs: [changes, hooks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - name: Require every gate job to succeed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          BUILD_REQUIRED: ${{ needs.changes.outputs.build-required }}
           HOOKS_RESULT: ${{ needs.hooks.result }}
           BUILD_RESULT: ${{ needs.build.result }}
         run: |
           echo "Lint, security, and tests: $HOOKS_RESULT"
+          echo "Site build required: $BUILD_REQUIRED"
           echo "Build site: $BUILD_RESULT"
-          if [ "$HOOKS_RESULT" != success ] || [ "$BUILD_RESULT" != success ]; then
-            echo "::error::Every gate job must succeed before merging."
+          if [ "$CHANGES_RESULT" != success ] || [ "$HOOKS_RESULT" != success ]; then
+            echo "::error::Change detection and shared checks must succeed before merging."
+            exit 1
+          fi
+          if [ "$BUILD_REQUIRED" = false ] && [ "$BUILD_RESULT" = skipped ]; then
+            echo "Documentation-only changes do not need a site build."
+          elif [ "$BUILD_REQUIRED" != true ] || [ "$BUILD_RESULT" != success ]; then
+            echo "::error::The required site build did not succeed."
             exit 1
           fi
