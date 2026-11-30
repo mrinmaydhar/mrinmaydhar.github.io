@@ -14,6 +14,7 @@ concurrency:
 jobs:
   monitor:
     name: Check Pages and Cloudflare TLS
+    if: ${{ vars.WORKERS_PRODUCTION_ENABLED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -37,7 +38,7 @@ jobs:
 
   recover:
     name: Recover failed certificate
-    if: ${{ failure() && github.ref == 'refs/heads/main' }}
+    if: ${{ failure() && github.ref == 'refs/heads/main' && vars.WORKERS_PRODUCTION_ENABLED != 'true' }}
     needs: monitor
     uses: ./.github/workflows/recover-tls-cert.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
     permissions:

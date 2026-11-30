@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: read # Read the existing site configuration during the build.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,9 +31,6 @@ jobs:
         with:
           root_file: resume/main.tex
           work_in_root_file_dir: true
-
-      - name: Setup Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Prepare Output
         run: |
@@ -64,7 +60,25 @@ jobs:
           echo "--- Final site structure ---"
           find public -type f | sort
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - name: Set up latest Node.js LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          node-version: 'lts/*'
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Validate Workers deployment without publishing
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npm ci
+          npx --no-install wrangler deploy --dry-run
+          node .github/scripts/verify-build.cjs
+
+      - name: Upload static site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-site
           path: './public'
+          if-no-files-found: error
+          retention-days: 1
