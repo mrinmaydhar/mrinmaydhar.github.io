@@ -96,6 +96,61 @@ a missing/evicted cache trigger compilation. Missing/empty PDFs fail the build.
 PR caches are scoped to the PR, so `main` recompiles once after merging resume
 changes. Delete the matching Actions cache to force recompilation.
 
+## Cloudflare Workers migration: preparation only
+
+GitHub Pages still serves the live site. The
+[Workers configuration](wrangler.jsonc) defines a static-assets-only Worker named
+`mrinmaydhar-site`. It has no application script or custom-domain routes. It uses
+the Workers Free plan; do not enable paid services for this site.
+
+The [hosting test workflow](.github/workflows/preview-workers.yml) has no automatic
+trigger. It can run only from `main`, with the confirmation `DEPLOY_PREVIEW`.
+It uses the existing build and the `github-pages` environment. That environment
+still restricts credentials to `main`. The workflow uploads the site to
+`workers.dev` and compares its responses with the build artifact. It checks the
+website, both resume URL forms, PDF content type, favicon, and a missing page.
+The resume viewer retains its trailing slash so its relative PDF URL works.
+
+### Prepare Cloudflare access
+
+1. Open Cloudflare **My Profile -> API Tokens**.
+2. Edit the existing repo-specific token. Add **Account -> Workers Scripts ->
+   Edit** for the account that owns this site. Add **Zone -> Zone -> Read** for
+   `mrinmaydhar.com`. Keep the existing DNS and cache permissions during migration.
+3. Keep the token in the `CLOUDFLARE_API_TOKEN` environment secret. Do not put its
+   value in a pull request, log, or chat. If you replace the token, update the
+   secret in **GitHub Settings -> Environments -> github-pages**.
+4. Find **Account ID** in the Cloudflare dashboard. It is not the zone ID.
+5. Add `CLOUDFLARE_ACCOUNT_ID` as a GitHub repository Actions variable.
+
+Wrangler is pinned in [package.json](package.json) and the npm lockfile. Install it
+with `npm ci`. With the built site in `public/`, use
+`npx --no-install wrangler deploy --dry-run` to validate it without publishing.
+Renovate manages the npm dependency as well as the pinned Actions.
+
+### Required approvals
+
+1. **Prepare:** Review the pull request and local test results. No deployment,
+   DNS change, or Pages shutdown is part of preparation.
+2. **Test:** Get approval before merging the preparation pull request and running
+   the hosting test. Confirm the test address serves the correct site and PDF.
+   The test address is public. GitHub Pages remains live.
+3. **Switch:** Get separate approval before changing the live domain. Record the
+   current DNS records. Stop the old TLS monitor and recovery workflows before
+   changing DNS. Also stop the old Pages deployment workflow during the switch.
+   Connect the apex and `www` hostnames to Workers, retain the canonical redirect,
+   and verify HTTPS, site content, and resume URLs. Keep **Full (strict)** enabled.
+4. **Retire:** Disable GitHub Pages only after the live-domain checks pass.
+   Remove obsolete Pages deployment and recovery code and the PAT secret. Revoke
+   the PAT if no other service uses it. Remove unused DNS/cache permissions from
+   the Cloudflare deployment token.
+
+Do not delete the old DNS configuration or disable Pages before the switch.
+If a switch check fails, stop and get approval for the next action. Use the
+recorded DNS settings to restore the previous service if rollback is approved.
+The later production change must replace the manual hosting test with automatic
+deployment after relevant changes pass CI.
+
 ## Dependency updates
 
 CI uses the latest Python 3 and Node.js LTS (`3.x` and `lts/*` with
