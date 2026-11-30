@@ -20,6 +20,11 @@
 Site and deployment changes trigger publication. PRs that change only README or
 `docs/` skip the site build. Website and viewer changes reuse the cached PDF.
 LaTeX runs when resume inputs or the build workflow change, or the cache is absent.
+The viewer uses the `RESUME_PDF_FILENAME` repository variable for the download
+filename (default: `Mrinmay_Dhar_Resume.pdf`). Use letters, numbers, underscores,
+or hyphens and a lowercase `.pdf` extension; do not use `main.pdf`. The old
+`main.pdf` URL remains available. After changing the variable, manually deploy
+the site; monitoring may fail until the deployment finishes.
 
 ## Deployment
 

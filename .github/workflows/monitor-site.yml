@@ -17,6 +17,8 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && vars.WORKERS_PRODUCTION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Mrinmay_Dhar_Resume.pdf' }}
     permissions:
       contents: read
     steps:

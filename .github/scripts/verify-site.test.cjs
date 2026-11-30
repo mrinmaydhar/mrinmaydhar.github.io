@@ -10,8 +10,9 @@ const verifySite = require('./verify-site.cjs');
 const url = 'https://example.com';
 const files = {
   '/': '<html>Home</html>',
-  '/resume/': '<iframe src="main.pdf"></iframe>',
+  '/resume/': '<iframe src="Mrinmay_Dhar_Resume.pdf"></iframe>',
   '/resume/main.pdf': '%PDF-1.7\nresume',
+  '/resume/Mrinmay_Dhar_Resume.pdf': '%PDF-1.7\nresume',
   '/favicon.ico': 'favicon',
 };
 
@@ -32,7 +33,34 @@ function response(requestUrl, overrides = {}) {
   };
 }
 
-const options = overrides => ({ url, attempts: 1, log() {}, fetchImpl: async request => response(request), ...overrides });
+const options = overrides => ({
+  url,
+  resumeFilename: 'Mrinmay_Dhar_Resume.pdf',
+  attempts: 1,
+  log() {},
+  fetchImpl: async request => response(request),
+  ...overrides,
+});
+
+test('the configured PDF filename is checked and invalid filenames fail before network access', async () => {
+  const requests = [];
+  await verifySite(options({
+    resumeFilename: 'Custom_Resume.pdf',
+    fetchImpl: async request => {
+      requests.push(request.pathname);
+      return response(request, request.pathname === '/resume/Custom_Resume.pdf'
+        ? { status: 200, arrayBuffer: async () => Buffer.from('%PDF-1.7\nresume') }
+        : {});
+    },
+  }));
+  assert.ok(requests.includes('/resume/Custom_Resume.pdf'));
+  for (const resumeFilename of ['', '../resume.pdf', 'main.pdf', 'resume.PDF', 'resume name.pdf']) {
+    await assert.rejects(verifySite(options({
+      resumeFilename,
+      fetchImpl: async () => assert.fail('Unexpected network request'),
+    })), /RESUME_PDF_FILENAME/);
+  }
+});
 
 test('public checks verify assets and a query-preserving canonical redirect without requesting HTML', async () => {
   const requests = [];
@@ -46,7 +74,7 @@ test('public checks verify assets and a query-preserving canonical redirect with
       return response(redirected);
     },
   }));
-  assert.deepEqual(requests.map(request => request.pathname), ['/favicon.ico', '/resume/main.pdf']);
+  assert.deepEqual(requests.map(request => request.pathname), ['/favicon.ico', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
   assert.ok(requests.every(request => request.searchParams.has('site-check')));
 });
 
@@ -67,7 +95,7 @@ test('artifact checks verify HTML bytes, both resume URL forms, PDF, favicon, an
       return response(request);
     },
   }));
-  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/resume/main.pdf', '/__workers_missing_page_check__']);
+  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf', '/__workers_missing_page_check__']);
 
   await assert.rejects(verifySite(options({
     directory,
@@ -128,7 +156,7 @@ test('a transient network failure is logged and retried with a delay', async () 
       return response(request);
     },
   }));
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.deepEqual(delays, [5_000]);
   assert.match(logs[0], /attempt 1\/2: Network unavailable/);
 });
