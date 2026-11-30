@@ -1,8 +1,9 @@
 # Personal website
 
-Static site prepared for Cloudflare Workers Static Assets. [web/](web/) contains
+Static site hosted on Cloudflare Workers Static Assets. [web/](web/) contains
 the landing page and assets; [resume/](resume/) contains the LaTeX resume and PDF
-viewer. GitHub Pages remains the live host until the approved domain switch.
+viewer. The custom domains use Workers. GitHub Pages remains enabled as a rollback
+origin until its separately approved shutdown.
 
 ## Contributions and CI
 
@@ -65,7 +66,7 @@ The deployment uses its secret and variable without exposing either to PR jobs.
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | Set to exactly `true` only after approval of the domain switch; absent/false blocks Workers deployment |
 | `github-pages` environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID, not the zone ID; this is not a credential |
 | `github-pages` environment secret | `CLOUDFLARE_API_TOKEN` | **Account -> Workers -> Admin**, limited to the owning account; **Zone -> Zone -> Read**, limited to this domain |
-| Legacy repository variable | `CLOUDFLARE_ZONE_ID` | Retained for the old recovery code until cleanup |
+| Temporary repository variable | `CLOUDFLARE_ZONE_ID` | Retained for migration and legacy recovery code until cleanup |
 | Legacy `github-pages` environment secret | `PAGES_RECOVERY_TOKEN` | Retained only until the approved switch is verified; not used by Workers deployment |
 
 Keep the token out of repository secrets: eligible workflows on other
@@ -92,8 +93,8 @@ is used after the switch.
 | [CI Gate](.github/workflows/checks.yml) | PR to `main`, or manual |
 | [Deploy Site](.github/workflows/deploy.yml) | Relevant pushes to `main` after production activation; manual runs require `DEPLOY_PRODUCTION` |
 | [Monitor Public Site](.github/workflows/monitor-site.yml) | Daily at 03:17 UTC, or manual, after production activation |
-| [Legacy TLS monitor](.github/workflows/monitor-tls-cert.yml) | Daily/manual only while production activation is not `true` |
-| [Legacy TLS recovery](.github/workflows/recover-tls-cert.yml) | Blocked when production activation is `true`; retained for later cleanup |
+| [Legacy TLS monitor](.github/workflows/monitor-tls-cert.yml) | Disabled; retained for approved cleanup |
+| [Legacy TLS recovery](.github/workflows/recover-tls-cert.yml) | Disabled and blocked when production activation is `true`; retained for approved cleanup |
 
 Merging this preparation alone does not deploy to Workers or change DNS. Once
 approved and activated, deployment uploads a new asset version and attaches the
@@ -116,17 +117,26 @@ changes. Delete the matching Actions cache to force recompilation.
 
 ## Approved domain switch
 
-The initial test at `https://mrinmaydhar-site.mrinmaydhar.workers.dev` passed, and
-the owner checked the website and resume. This production preparation replaces
-the one-off test workflow. It does not activate production.
+The approved switch completed on 2026-11-30. Production deployment
+[46409277981](https://github.com/mrinmaydhar/mrinmaydhar.github.io/actions/runs/46409277981)
+and the independent public monitor
+[46409499070](https://github.com/mrinmaydhar/mrinmaydhar.github.io/actions/runs/46409499070)
+passed. The live website, resume viewer, PDF, HTTPS, and canonical redirect were
+verified. `WORKERS_PRODUCTION_ENABLED` is `true`.
+
+Only the two original Pages CNAMEs were deleted. The removal check confirmed all
+eight unrelated DNS records unchanged: two MX, five TXT, and one other CNAME.
+The old TLS workflows are disabled. GitHub Pages remains enabled; its shutdown
+and removal of legacy/temporary code and credentials need separate approval.
 
 Wrangler is pinned in [package.json](package.json) and the npm lockfile. Use
 `npm ci`, then `npx --no-install wrangler deploy --dry-run` and
 `node .github/scripts/verify-build.cjs` with the built site in `public/` for local
-validation without publishing. Do not run a real deploy from
-this branch: its routes include the live apex and `www`.
+validation without publishing. Use the approved `main` workflow for real
+deployments: the configured routes include the live apex and `www`.
 
-Before the first production deployment:
+The first-production switch procedure is retained below for reference. Do not
+repeat the CNAME-removal operation after the switch:
 
 1. Get the owner's approval to merge the production PR. Leave
    `WORKERS_PRODUCTION_ENABLED` unset until the separate switch approval.
