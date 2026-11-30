@@ -1,0 +1,41 @@
+name: Monitor Public Site
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions: {}
+
+concurrency:
+  group: public-site-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Check public website and resume
+    if: ${{ github.ref == 'refs/heads/main' && vars.WORKERS_PRODUCTION_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up latest Node.js LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 'lts/*'
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Check HTTPS and canonical redirect
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+        run: |
+          SITE_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs
+          SITE_URL="https://www.$SITE_DOMAIN" \
+            CANONICAL_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs

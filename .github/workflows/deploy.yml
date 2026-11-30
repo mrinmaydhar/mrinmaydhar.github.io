@@ -2,90 +2,141 @@ name: Deploy Site
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
     paths:
       - 'web/**'
       - 'resume/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'wrangler.jsonc'
+      - '.github/scripts/verify-site.cjs'
+      - '.github/scripts/verify-build.cjs'
       - '.github/workflows/build-site.yml'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEPLOY_PRODUCTION. This can change custom-domain DNS.
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: true
+  group: workers-production
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build static site
-    uses: ./.github/workflows/build-site.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
-    permissions:
-      contents: read
-      pages: read # Read the existing site configuration during the build.
-
-  deploy:
-    name: Deploy static site
-    permissions:
-      pages: write # Publish the Pages artifact.
-      id-token: write # Authenticate the Pages deployment using OIDC.
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  authorize:
+    name: Check production activation
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.WORKERS_PRODUCTION_ENABLED == 'true') }}
     runs-on: ubuntu-latest
-    needs: build
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  cloudflare:
-    name: Refresh CDN
-    environment: github-pages
-    runs-on: ubuntu-latest
-    needs: deploy
-    if: ${{ vars.CLOUDFLARE_ZONE_ID != '' }}
-    steps:
-      - name: Purge Cloudflare Cache
+      - name: Require production activation and manual confirmation
         env:
-          CF_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
-          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ENABLED: ${{ vars.WORKERS_PRODUCTION_ENABLED }}
+          EVENT_NAME: ${{ github.event_name }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          response=$(curl -s -w "\n%{http_code}" -X POST \
-            "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
-            -H "Authorization: Bearer $CF_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data '{"purge_everything":true}')
-
-          http_code=$(echo "$response" | tail -1)
-          body=$(echo "$response" | sed '$d')
-
-          echo "$body" | jq .
-          if [ "$http_code" -ne 200 ]; then
-            echo "::error::Cloudflare cache purge failed with HTTP $http_code"
+          if [ "$ENABLED" != true ]; then
+            echo "::error::Production is not active. Get approval before setting WORKERS_PRODUCTION_ENABLED=true."
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$CONFIRM" != DEPLOY_PRODUCTION ]; then
+            echo "::error::Type DEPLOY_PRODUCTION to authorize the manual deployment."
             exit 1
           fi
 
-      - name: Verify DNS records
+  build:
+    name: Build static site
+    needs: authorize
+    uses: ./.github/workflows/build-site.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: https://${{ vars.SITE_DOMAIN }}
+    permissions:
+      contents: read
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check deployment settings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN in the github-pages environment."
+            exit 1
+          fi
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-fA-F]{32}$ ]]; then
+            echo "::error::Set CLOUDFLARE_ACCOUNT_ID to the 32-character Cloudflare account ID."
+            exit 1
+          fi
+          if [ "$SITE_DOMAIN" != mrinmaydhar.com ]; then
+            echo "::error::SITE_DOMAIN must match the custom domains in wrangler.jsonc."
+            exit 1
+          fi
+
+      - name: Download site from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: static-site
+          path: public
+
+      - name: Set up latest Node.js LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 'lts/*'
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Install pinned deployment tool
+        run: npm ci
+
+      - name: Deploy static assets and custom domains
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+          packageManager: npm
+
+      - name: Verify the deployed files
+        env:
+          SITE_URL: https://mrinmaydhar-site.mrinmaydhar.workers.dev
+          SITE_DIRECTORY: public
+        run: node .github/scripts/verify-site.cjs
+
+      - name: Verify public HTTPS and canonical redirect
         env:
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
-          CF_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
-          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          domain="${SITE_DOMAIN:?Set the SITE_DOMAIN repository variable}"
-          expected="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]').github.io"
+          SITE_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs
+          SITE_URL="https://www.$SITE_DOMAIN" \
+            CANONICAL_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs
 
-          echo "Checking Cloudflare DNS for $domain..."
-          records=$(curl -sS --get \
-            "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-            --data-urlencode "name=$domain" \
-            --data-urlencode "type=CNAME" \
-            -H "Authorization: Bearer $CF_API_TOKEN")
-
-          content=$(echo "$records" | jq -r '.result[0].content // empty')
-
-          if [ "$content" = "$expected" ]; then
-            echo "✓ DNS CNAME is correct: $domain → $content"
-          else
-            echo "::warning::DNS CNAME for $domain does not point to $expected (got: ${content:-<not found>}). Verify Cloudflare DNS settings."
-          fi
+      - name: Write deployment summary
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+        run: |
+          {
+            echo "## Cloudflare Workers deployment"
+            printf '\nVerified static files, PDF, HTTPS, and the www redirect for %s.\n' "$SITE_DOMAIN"
+            echo "No GitHub certificate reset or DNS proxy toggle was used."
+          } >> "$GITHUB_STEP_SUMMARY"

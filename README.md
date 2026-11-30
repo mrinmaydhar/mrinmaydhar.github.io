@@ -1,7 +1,8 @@
 # Personal website
 
-Static site hosted on GitHub Pages behind Cloudflare. [web/](web/) contains the
-landing page and assets; [resume/](resume/) contains the LaTeX resume and PDF viewer.
+Static site prepared for Cloudflare Workers Static Assets. [web/](web/) contains
+the landing page and assets; [resume/](resume/) contains the LaTeX resume and PDF
+viewer. GitHub Pages remains the live host until the approved domain switch.
 
 ## Contributions and CI
 
@@ -21,12 +22,14 @@ The required **Pre-merge Quality Gate** passes only if both jobs succeed:
 
 - **Lint, security, and tests** runs the same [pre-commit hooks](.pre-commit-config.yaml)
   used locally: actionlint/ShellCheck and zizmor check changed workflows,
-  check-jsonschema validates the Renovate config, and Node tests cover TLS
-  monitoring and recovery. Hook/gate configuration changes and manual runs
+  check-jsonschema validates the Renovate config, and Node tests cover site
+  verification and legacy TLS recovery. Hook/gate configuration changes and manual runs
   execute all hooks.
   Gitleaks scans full commit history, including secrets added and later removed.
 - **Build site** runs the same [build](.github/workflows/build-site.yml) as
-  deployment: it compiles the resume when its inputs change, then packages the site.
+  deployment: it compiles the resume when its inputs change, validates a Workers
+  deployment without publishing, checks the built site in a local Workers
+  runtime, then uploads a short-lived static-site artifact.
 
 The gate always runs, even for documentation-only PRs. It never receives Cloudflare
 credentials or deploys the site. Local hooks alone can be bypassed; the required
@@ -47,48 +50,61 @@ git diff --check
 ```
 
 Normal commits scan staged changes for secrets; the manual commands also check
-uncommitted files and history. TLS tests mock network calls. Offline zizmor does
+uncommitted files and history. Site/TLS tests mock network calls. Offline zizmor does
 not audit upstream dependencies; passing checks is not a security guarantee.
 
 ## Deployment configuration
 
-Configure **Settings -> Secrets and variables -> Actions** and
-**Settings -> Environments -> github-pages**:
+Keep the existing **Settings -> Environments -> github-pages** environment during
+migration. Its name does not select a hosting provider. It permits only `main`.
+The deployment uses its secret and variable without exposing either to PR jobs.
 
 | Kind | Name | Purpose |
 |---|---|---|
-| Variable | `SITE_DOMAIN` | Canonical hostname, currently `mrinmaydhar.com`; no scheme, port, or path |
-| Variable | `CLOUDFLARE_ZONE_ID` | Cloudflare zone used for DNS checks and cache purging |
-| `github-pages` environment secret | `CLOUDFLARE_API_TOKEN` | Zone-scoped **DNS Read**, **DNS Edit**, and **Cache Purge** |
-| `github-pages` environment secret | `PAGES_RECOVERY_TOKEN` | Fine-grained PAT limited to this repository with **Pages** and **Administration Read/Write** |
+| Repository variable | `SITE_DOMAIN` | Canonical hostname, `mrinmaydhar.com`; must match the routes in `wrangler.jsonc` |
+| Repository variable | `WORKERS_PRODUCTION_ENABLED` | Set to exactly `true` only after approval of the domain switch; absent/false blocks Workers deployment |
+| `github-pages` environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID, not the zone ID; this is not a credential |
+| `github-pages` environment secret | `CLOUDFLARE_API_TOKEN` | **Account -> Workers -> Admin**, limited to the owning account; **Zone -> Zone -> Read**, limited to this domain |
+| Legacy repository variable | `CLOUDFLARE_ZONE_ID` | Retained for the old recovery code until cleanup |
+| Legacy `github-pages` environment secret | `PAGES_RECOVERY_TOKEN` | Retained only until the approved switch is verified; not used by Workers deployment |
 
-Keep the Cloudflare token out of repository secrets: workflows on Renovate (and
-other same-repository) branches can read repository secrets, while the
-`github-pages` environment only allows `main`.
-The Pages token is required because GitHub's built-in `GITHUB_TOKEN` can deploy a
-Pages artifact but cannot reset an existing Pages custom domain. Store the PAT only
-in the `github-pages` environment and rotate it before expiry. GitHub requires
-both permissions to update an existing Pages custom domain.
+Keep the token out of repository secrets: eligible workflows on other
+same-repository branches can access repository secrets. Environment secrets are
+restricted by the environment's branch policy. The account ID can be an
+environment variable because it is not a password. Do not select the legacy
+**Workers Scripts** permission.
 
-`SITE_DOMAIN` must match **Settings -> Pages -> Custom domain**. Changing the
-variable does not change Pages, DNS, or static Open Graph URLs. Publishing uses an
-Actions artifact, not a CNAME file.
+The current token has no DNS Read, DNS Edit, or Cache Purge permission. Those
+permissions are not required for normal static-asset deployment. The legacy
+recovery cannot change DNS with this token. Do not run that recovery during the
+migration.
 
-Keep apex and `www` CNAME records pointing to `<repository-owner>.github.io`, with
-Cloudflare proxying enabled. Use **Full (strict)** SSL/TLS and Pages **Enforce HTTPS**.
+Keep the Workers **Free** plan. Static assets need no Worker application script,
+database, or paid service. The browser-facing certificates are managed by
+Cloudflare. Keep **Full (strict)** enabled; no external GitHub origin certificate
+is used after the switch.
 
 ### When workflows run
 
 | Workflow | Trigger |
 |---|---|
 | [CI Gate](.github/workflows/checks.yml) | PR to `main`, or manual |
-| [Deploy Site](.github/workflows/deploy.yml) | Push to `main` changing `web/**`, `resume/**`, or the build/deploy workflows; or manual |
-| [Monitor TLS Certificates](.github/workflows/monitor-tls-cert.yml) | Daily at 03:17 UTC, or manual |
-| [Recover TLS Certificate](.github/workflows/recover-tls-cert.yml) | After a failed TLS monitor on `main`, or manual |
+| [Deploy Site](.github/workflows/deploy.yml) | Relevant pushes to `main` after production activation; manual runs require `DEPLOY_PRODUCTION` |
+| [Monitor Public Site](.github/workflows/monitor-site.yml) | Daily at 03:17 UTC, or manual, after production activation |
+| [Legacy TLS monitor](.github/workflows/monitor-tls-cert.yml) | Daily/manual only while production activation is not `true` |
+| [Legacy TLS recovery](.github/workflows/recover-tls-cert.yml) | Blocked when production activation is `true`; retained for later cleanup |
 
-Deployment publishes the complete site, then purges Cloudflare's cache and checks
-DNS. Run manual deployments from `main`; other branches cannot use `github-pages`.
-Documentation/TLS-monitor-only changes do not redeploy or purge the CDN.
+Merging this preparation alone does not deploy to Workers or change DNS. Once
+approved and activated, deployment uploads a new asset version and attaches the
+two custom domains from [wrangler.jsonc](wrangler.jsonc). In non-interactive CI,
+Wrangler can replace conflicting DNS records for those custom domains. Do not
+activate production before recording DNS and getting the owner's approval.
+
+The required PR gate validates the build before merge. Automatic deployment
+responds to site, resume, npm dependency, Wrangler, verifier, and build/deployment
+workflow changes. Manual deployments must select `main` and type
+`DEPLOY_PRODUCTION`. Deployments queue instead of cancelling an upload in progress.
+No cache-purge step or certificate-reset operation is used.
 
 The PDF cache hashes resume inputs and the build workflow, excluding the HTML
 viewer and generated PDF. Website/viewer changes reuse the PDF; changed inputs or
@@ -96,60 +112,66 @@ a missing/evicted cache trigger compilation. Missing/empty PDFs fail the build.
 PR caches are scoped to the PR, so `main` recompiles once after merging resume
 changes. Delete the matching Actions cache to force recompilation.
 
-## Cloudflare Workers migration: preparation only
+## Approved domain switch
 
-GitHub Pages still serves the live site. The
-[Workers configuration](wrangler.jsonc) defines a static-assets-only Worker named
-`mrinmaydhar-site`. It has no application script or custom-domain routes. It uses
-the Workers Free plan; do not enable paid services for this site.
+The initial test at `https://mrinmaydhar-site.mrinmaydhar.workers.dev` passed, and
+the owner checked the website and resume. This production preparation replaces
+the one-off test workflow. It does not activate production.
 
-The [hosting test workflow](.github/workflows/preview-workers.yml) has no automatic
-trigger. It can run only from `main`, with the confirmation `DEPLOY_PREVIEW`.
-It uses the existing build and the `github-pages` environment. That environment
-still restricts credentials to `main`. The workflow uploads the site to
-`workers.dev` and compares its responses with the build artifact. It checks the
-website, both resume URL forms, PDF content type, favicon, and a missing page.
-The resume viewer retains its trailing slash so its relative PDF URL works.
+Wrangler is pinned in [package.json](package.json) and the npm lockfile. Use
+`npm ci`, then `npx --no-install wrangler deploy --dry-run` and
+`node .github/scripts/verify-build.cjs` with the built site in `public/` for local
+validation without publishing. Do not run a real deploy from
+this branch: its routes include the live apex and `www`.
 
-### Prepare Cloudflare access
+Before the first production deployment:
 
-1. Open Cloudflare **My Profile -> API Tokens**.
-2. Edit the existing repo-specific token. Add **Account -> Workers Scripts ->
-   Edit** for the account that owns this site. Add **Zone -> Zone -> Read** for
-   `mrinmaydhar.com`. Keep the existing DNS and cache permissions during migration.
-3. Keep the token in the `CLOUDFLARE_API_TOKEN` environment secret. Do not put its
-   value in a pull request, log, or chat. If you replace the token, update the
-   secret in **GitHub Settings -> Environments -> github-pages**.
-4. Find **Account ID** in the Cloudflare dashboard. It is not the zone ID.
-5. Add `CLOUDFLARE_ACCOUNT_ID` as a GitHub repository Actions variable.
+1. Get the owner's approval to merge the production PR. Leave
+   `WORKERS_PRODUCTION_ENABLED` unset until the separate switch approval.
+2. Record the current apex and `www` DNS records, including target, TTL, and proxy
+   state. API-based recording needs temporary **DNS Read** for this zone. Do not
+   grant DNS Edit or Cache Purge by default.
+3. Get explicit approval for the domain switch. Stop the legacy TLS monitor and
+   recovery workflows, and check that no recovery job is still running.
+4. Create a free Cloudflare **Single Redirect** rule:
+   - Match hostname `www.mrinmaydhar.com`.
+   - Use a dynamic destination:
+     `concat("https://mrinmaydhar.com", http.request.uri.path)`.
+   - Use status **301** and enable **Preserve query string**.
+   - Do not enable a paid service. If automation needs rule-edit permission,
+     request it separately; Workers Admin does not imply access to zone rules.
+5. Set repository variable `WORKERS_PRODUCTION_ENABLED=true`. Run **Deploy Site**
+   from `main` with `confirm=DEPLOY_PRODUCTION`. This is the DNS-changing step.
+6. Confirm the deployment checks and inspect the website and resume on the live
+   domain. Confirm the `www` redirect preserves paths and query strings.
+7. Get approval to disable GitHub Pages. Keep it available until these checks pass.
+   Then remove the legacy monitor/recovery workflows, their scripts/tests, the
+   unused zone variable, and the PAT secret in a cleanup PR. Revoke the PAT if no
+   other service uses it. Remove temporary token permissions.
 
-Wrangler is pinned in [package.json](package.json) and the npm lockfile. Install it
-with `npm ci`. With the built site in `public/`, use
-`npx --no-install wrangler deploy --dry-run` to validate it without publishing.
-Renovate manages the npm dependency as well as the pinned Actions.
+If a switch check fails, stop and report it. Do not reset the domain repeatedly.
+Disabling the activation variable does not restore DNS. Restore the recorded
+records only after rollback approval. The environment can retain its current name
+without affecting hosting; moving it later must preserve its branch restrictions.
 
-### Required approvals
+## Public-site verification
 
-1. **Prepare:** Review the pull request and local test results. No deployment,
-   DNS change, or Pages shutdown is part of preparation.
-2. **Test:** Get approval before merging the preparation pull request and running
-   the hosting test. Confirm the test address serves the correct site and PDF.
-   The test address is public. GitHub Pages remains live.
-3. **Switch:** Get separate approval before changing the live domain. Record the
-   current DNS records. Stop the old TLS monitor and recovery workflows before
-   changing DNS. Also stop the old Pages deployment workflow during the switch.
-   Connect the apex and `www` hostnames to Workers, retain the canonical redirect,
-   and verify HTTPS, site content, and resume URLs. Keep **Full (strict)** enabled.
-4. **Retire:** Disable GitHub Pages only after the live-domain checks pass.
-   Remove obsolete Pages deployment and recovery code and the PAT secret. Revoke
-   the PAT if no other service uses it. Remove unused DNS/cache permissions from
-   the Cloudflare deployment token.
+[verify-site.cjs](.github/scripts/verify-site.cjs) compares the deployed
+`workers.dev` HTML, resume viewer, PDF, and favicon with the build artifact. It
+checks the resume trailing slash and a real 404 response.
 
-Do not delete the old DNS configuration or disable Pages before the switch.
-If a switch check fails, stop and get approval for the next action. Use the
-recorded DNS settings to restore the previous service if rollback is approved.
-The later production change must replace the manual hosting test with automatic
-deployment after relevant changes pass CI.
+The live-domain checks and daily monitor request cache-busted favicon and PDF
+URLs. They check HTTPS, content type, a PDF signature, and the canonical final URL
+including the query string. They require the Workers-specific response header
+from [web/_headers](web/_headers), so a response from the old GitHub host cannot
+count as a completed switch. HTML is checked on `workers.dev` to avoid known
+zone bot challenges against CI page requests. The assets must remain exempt from
+such challenges. A challenged response fails explicitly.
+
+Each failed check logs its URL, attempt number, and reason. Retries are bounded.
+The monitor has no credentials, does not repair DNS or certificates, and never
+changes Cloudflare security settings. Enable GitHub Actions failure notifications
+to receive alerts.
 
 ## Dependency updates
 
@@ -160,7 +182,7 @@ effect on the next run, without a PR or waiting period.
 Actions and pre-commit hooks are pinned to commit SHAs with exact version comments
 (`# v6.1.0`, and `# frozen: v8.30.1` for hooks). The Mend Renovate app runs
 [Renovate](.github/renovate.json) about every 4 hours and updates those pins plus
-[ci-requirements.txt](.github/ci-requirements.txt):
+[ci-requirements.txt](.github/ci-requirements.txt) and the npm deployment dependency:
 
 - Updates wait 7 days after release; fixes for GitHub security alerts skip the wait.
 - Minor/patch updates share one PR. Renovate merges it itself, only when the
@@ -189,7 +211,11 @@ Setup: install the Mend Renovate GitHub App for this repository only. With
 in the Mend Developer Portal. Dependabot alerts stay enabled because Renovate reads
 them; Dependabot security updates are off to avoid duplicate PRs.
 
-## TLS monitoring and recovery
+## Legacy GitHub Pages TLS recovery
+
+This code remains only until the approved switch is verified. Production
+activation blocks these jobs. The current Cloudflare token does not have the DNS
+permissions they require. Do not run recovery during migration.
 
 The monitor is **read-only**; it does not renew certificates, reset domains, change
 DNS, or lower Cloudflare security. It checks Pages certificate state, expiry within
