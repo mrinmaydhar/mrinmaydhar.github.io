@@ -32,9 +32,9 @@ repos:
       - id: check-renovate
   - repo: local
     hooks:
-      - id: tls-tests
-        name: Test site verification and legacy TLS recovery
+      - id: site-tests
+        name: Test site verification
         entry: node --test .github/scripts/*.test.cjs
         language: system
-        files: ^(\.github/(scripts/|workflows/(build-site|deploy|monitor-site|monitor-tls-cert|recover-tls-cert|checks)\.yml$)|\.pre-commit-config\.yaml$)
+        files: ^(\.github/(scripts/|workflows/(build-site|deploy|monitor-site|checks)\.yml$)|\.pre-commit-config\.yaml$)
         pass_filenames: false
