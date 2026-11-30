@@ -149,6 +149,18 @@ Before the first production deployment:
    unused zone variable, and the PAT secret in a cleanup PR. Revoke the PAT if no
    other service uses it. Remove temporary token permissions.
 
+The temporary [domain setup workflow](.github/workflows/setup-workers-domain.yml)
+supports `inspect` with confirmation `CHECK`, and `create-redirect` with
+confirmation `CREATE_REDIRECT`. It runs only on `main` in the protected
+environment. Both modes record only the two site CNAMEs in a seven-day Actions
+artifact. Inspection does not change settings. Redirect creation requires a saved
+backup and stops if existing active rules need review. It does not write DNS,
+replace other rules, change SSL mode, activate production, or disable Pages.
+It needs temporary zone-scoped **DNS Read** and **Dynamic URL Redirects Write**
+(called **Edit** in some dashboard views), in addition to the deployment token's
+existing permissions. Remove this workflow, its helper/test, and the temporary
+permissions after the verified switch and approved cleanup.
+
 If a switch check fails, stop and report it. Do not reset the domain repeatedly.
 Disabling the activation variable does not restore DNS. Restore the recorded
 records only after rollback approval. The environment can retain its current name
