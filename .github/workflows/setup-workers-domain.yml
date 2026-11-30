@@ -4,14 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Inspect only, or create the approved canonical redirect.
+        description: Inspect, create the redirect, or remove only the two approved Pages CNAMEs.
         required: true
         type: choice
         options:
           - inspect
           - create-redirect
+          - remove-pages-cnames
       confirm:
-        description: Type CHECK for inspection, or CREATE_REDIRECT for the redirect.
+        description: Type CHECK, CREATE_REDIRECT, or REMOVE_PAGES_CNAMES for the selected mode.
         required: true
         type: string
 
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   setup:
-    name: Inspect DNS and prepare canonical redirect
+    name: Run the guarded domain setup operation
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,9 +38,9 @@ jobs:
           CONFIRM: ${{ inputs.confirm }}
         run: |
           case "$MODE:$CONFIRM" in
-            inspect:CHECK|create-redirect:CREATE_REDIRECT) ;;
+            inspect:CHECK|create-redirect:CREATE_REDIRECT|remove-pages-cnames:REMOVE_PAGES_CNAMES) ;;
             *)
-              echo "::error::Use CHECK for inspection or CREATE_REDIRECT to create the approved redirect."
+              echo "::error::The confirmation must match the selected setup operation."
               exit 1
               ;;
           esac

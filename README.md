@@ -74,10 +74,11 @@ restricted by the environment's branch policy. The account ID can be an
 environment variable because it is not a password. Do not select the legacy
 **Workers Scripts** permission.
 
-The current token has no DNS Read, DNS Edit, or Cache Purge permission. Those
-permissions are not required for normal static-asset deployment. The legacy
-recovery cannot change DNS with this token. Do not run that recovery during the
-migration.
+Normal static-asset deployment does not need DNS Read, DNS Edit, or Cache Purge.
+The one-time migration uses temporary zone-scoped DNS Read, DNS Write/Edit, and
+Dynamic URL Redirects Write permissions. Remove these after the verified switch.
+The legacy TLS workflows must remain disabled during migration, especially while
+the token has DNS Write access.
 
 Keep the Workers **Free** plan. Static assets need no Worker application script,
 database, or paid service. The browser-facing certificates are managed by
@@ -96,9 +97,10 @@ is used after the switch.
 
 Merging this preparation alone does not deploy to Workers or change DNS. Once
 approved and activated, deployment uploads a new asset version and attaches the
-two custom domains from [wrangler.jsonc](wrangler.jsonc). In non-interactive CI,
-Wrangler can replace conflicting DNS records for those custom domains. Do not
-activate production before recording DNS and getting the owner's approval.
+two custom domains from [wrangler.jsonc](wrangler.jsonc). Existing ordinary CNAMEs
+must be removed first: Wrangler's DNS override applies only to Worker-owned
+records, not the current GitHub Pages CNAMEs. Do not activate production before
+recording DNS and getting the owner's approval.
 
 The required PR gate validates the build before merge. Automatic deployment
 responds to site, resume, npm dependency, Wrangler, verifier, and build/deployment
@@ -130,7 +132,8 @@ Before the first production deployment:
    `WORKERS_PRODUCTION_ENABLED` unset until the separate switch approval.
 2. Record the current apex and `www` DNS records, including target, TTL, and proxy
    state. API-based recording needs temporary **DNS Read** for this zone. Do not
-   grant DNS Edit or Cache Purge by default.
+   grant DNS Edit or Cache Purge by default. Removing the two original Pages
+   CNAMEs needs separate approval and temporary DNS Write/Edit for this zone.
 3. Get explicit approval for the domain switch. Stop the legacy TLS monitor and
    recovery workflows, and check that no recovery job is still running.
 4. Create a free Cloudflare **Single Redirect** rule:
@@ -140,8 +143,11 @@ Before the first production deployment:
    - Use status **301** and enable **Preserve query string**.
    - Do not enable a paid service. If automation needs rule-edit permission,
      request it separately; Workers Admin does not imply access to zone rules.
-5. Set repository variable `WORKERS_PRODUCTION_ENABLED=true`. Run **Deploy Site**
-   from `main` with `confirm=DEPLOY_PRODUCTION`. This is the DNS-changing step.
+5. After explicit approval, remove only the two saved Pages CNAMEs with the
+   guarded helper described below. Keep all other DNS records, including MX and
+   TXT records. Downtime can occur until the custom domains are attached.
+   Set repository variable `WORKERS_PRODUCTION_ENABLED=true`. Run **Deploy Site**
+   from `main` with `confirm=DEPLOY_PRODUCTION` to attach the custom domains.
 6. Confirm the deployment checks and inspect the website and resume on the live
    domain. Confirm the `www` redirect preserves paths and query strings.
 7. Get approval to disable GitHub Pages. Keep it available until these checks pass.
@@ -151,14 +157,21 @@ Before the first production deployment:
 
 The temporary [domain setup workflow](.github/workflows/setup-workers-domain.yml)
 supports `inspect` with confirmation `CHECK`, and `create-redirect` with
-confirmation `CREATE_REDIRECT`. It runs only on `main` in the protected
-environment. Both modes record only the two site CNAMEs in a seven-day Actions
+confirmation `CREATE_REDIRECT`. The separately approved `remove-pages-cnames`
+mode requires `REMOVE_PAGES_CNAMES`. It runs only on `main` in the protected
+environment. All modes record only the two site CNAMEs in a seven-day Actions
 artifact. Inspection does not change settings. Redirect creation requires a saved
-backup and stops if existing active rules need review. It does not write DNS,
-replace other rules, change SSL mode, activate production, or disable Pages.
-It needs temporary zone-scoped **DNS Read** and **Dynamic URL Redirects Write**
+backup and stops if existing active rules need review. Neither mode writes DNS.
+The removal mode checks the two original record IDs, hostnames, CNAME targets,
+TTL, and proxy settings, then rechecks each exact ID before its individual DELETE.
+It refuses other IDs or record types. It compares all other DNS records before
+and after deletion, including paginated MX/TXT records. The artifact includes
+counts by type, not the contents of unrelated records. A failed check stops the
+operation; it does not automatically retry deletion or restore DNS.
+No mode replaces other rules, changes SSL mode, activates production, or disables Pages.
+Inspection/redirect setup needs temporary zone-scoped **DNS Read** and **Dynamic URL Redirects Write**
 (called **Edit** in some dashboard views), in addition to the deployment token's
-existing permissions. Remove this workflow, its helper/test, and the temporary
+existing permissions. Removal also requires **DNS Write/Edit**. Remove this workflow, its helper/test, and the temporary
 permissions after the verified switch and approved cleanup.
 
 If a switch check fails, stop and report it. Do not reset the domain repeatedly.

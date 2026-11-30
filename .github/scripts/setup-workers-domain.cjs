@@ -1,10 +1,25 @@
 'use strict';
 
 const { writeFile, appendFile } = require('node:fs/promises');
+const { isDeepStrictEqual } = require('node:util');
 const { normalizeDnsName } = require('./tls-common.cjs');
 
 const PHASE = 'http_request_dynamic_redirect';
 const WORKER = 'mrinmaydhar-site';
+const APPROVED_CNAME_IDS = {
+  'mrinmaydhar.com': '3f545465b330aae0808a7252af6b79b7',
+  'www.mrinmaydhar.com': '8f7723903b39861db9b85b79e1bc1403',
+};
+
+function requireApprovedCname(record, host) {
+  if (!Object.hasOwn(APPROVED_CNAME_IDS, host) ||
+      record?.id !== APPROVED_CNAME_IDS[host] || record.type !== 'CNAME' ||
+      normalizeDnsName(record.name) !== host ||
+      normalizeDnsName(record.content) !== 'mrinmaydhar.github.io' ||
+      record.ttl !== 1 || record.proxied !== true) {
+    throw new Error(`The approved CNAME for ${host} no longer matches the saved record. Stop before deleting it.`);
+  }
+}
 
 function canonicalRule(domain) {
   return {
@@ -44,7 +59,9 @@ module.exports = async function setupWorkersDomain({
   fetchImpl = globalThis.fetch,
   log = console.info,
 } = {}) {
-  if (!['inspect', 'create-redirect'].includes(mode)) throw new Error('Unsupported setup mode.');
+  if (!['inspect', 'create-redirect', 'remove-pages-cnames'].includes(mode)) {
+    throw new Error('Unsupported setup mode.');
+  }
   if (domain !== 'mrinmaydhar.com' || owner !== 'mrinmaydhar' ||
       !/^[0-9a-f]{32}$/i.test(zoneId || '') || !/^[0-9a-f]{32}$/i.test(accountId || '') || !token) {
     throw new Error('The site, account ID, zone ID, or token is missing or does not match this repository.');
@@ -87,6 +104,7 @@ module.exports = async function setupWorkersDomain({
       throw new Error(`Expected one proxied CNAME from ${host} to ${owner}.github.io; no changes made.`);
     }
     const { id, type, name, content, ttl, proxied } = addresses[0];
+    if (mode === 'remove-pages-cnames') requireApprovedCname(addresses[0], host);
     records.push({ id, type, name, content, ttl, proxied });
     log(`Recorded ${host}: ${type} ${content}, ttl=${ttl}, proxied=${proxied}`);
   }
@@ -106,6 +124,34 @@ module.exports = async function setupWorkersDomain({
   const active = (ruleset?.rules || []).filter(rule => rule.enabled !== false);
   const ready = active.length > 0 && isCanonical(active[0], domain);
 
+  const listDnsRecords = async () => {
+    const all = [];
+    for (let page = 1; page <= 100; page += 1) {
+      const result = await request(`/zones/${zoneId}/dns_records?per_page=100&page=${page}`);
+      if (!Array.isArray(result) ||
+          result.some(record => !/^[0-9a-f]{32}$/i.test(record?.id || ''))) {
+        throw new Error('Cloudflare did not return a valid full DNS listing.');
+      }
+      all.push(...result);
+      if (result.length < 100) return all;
+    }
+    throw new Error('The DNS listing exceeded 100 pages. Stop and review.');
+  };
+  const unrelatedRecords = all => all
+    .filter(record => !Object.values(APPROVED_CNAME_IDS).includes(record.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  let unrelatedBefore;
+  if (mode === 'remove-pages-cnames') {
+    if (!ready || relevantBindings.length) {
+      throw new Error('DNS removal requires the canonical redirect and no existing site Worker bindings.');
+    }
+    const all = await listDnsRecords();
+    for (const host of hosts) {
+      requireApprovedCname(all.find(record => record.id === APPROVED_CNAME_IDS[host]), host);
+    }
+    unrelatedBefore = unrelatedRecords(all);
+  }
+
   await saveBackup({
     capturedAt: new Date().toISOString(),
     domain,
@@ -117,6 +163,12 @@ module.exports = async function setupWorkersDomain({
       activeRuleCount: active.length,
       canonicalRuleId: ready ? active[0].id : null,
     },
+    ...(unrelatedBefore ? {
+      unrelatedDnsRecordCounts: unrelatedBefore.reduce((counts, record) => {
+        counts[record.type] = (counts[record.type] || 0) + 1;
+        return counts;
+      }, {}),
+    } : {}),
   });
   if (active.length && !ready) {
     throw new Error('Existing enabled redirect rules need review. The DNS backup was saved. No changes made.');
@@ -125,6 +177,28 @@ module.exports = async function setupWorkersDomain({
     'No enabled redirect rule conflicts with setup.');
   if (mode === 'inspect') {
     log('Inspection passed. No Cloudflare settings were changed.');
+    return;
+  }
+
+  if (mode === 'remove-pages-cnames') {
+    for (const host of hosts) {
+      const id = APPROVED_CNAME_IDS[host];
+      const endpoint = `/zones/${zoneId}/dns_records/${id}`;
+      requireApprovedCname(await request(endpoint), host);
+      const deleted = await request(endpoint, 'DELETE');
+      if (deleted?.id !== id) {
+        throw new Error(`Cloudflare did not confirm deletion of ${host}. Stop and review.`);
+      }
+      log(`Deleted only approved CNAME ${host}, id=${id}.`);
+    }
+    const after = await listDnsRecords();
+    if (after.some(record => Object.values(APPROVED_CNAME_IDS).includes(record.id))) {
+      throw new Error('An approved CNAME is still present. Stop before deployment.');
+    }
+    if (!isDeepStrictEqual(unrelatedBefore, unrelatedRecords(after))) {
+      throw new Error('Unrelated DNS records changed during the operation. Stop and review.');
+    }
+    log(`Confirmed all ${unrelatedBefore.length} unrelated DNS records unchanged, including MX and TXT records.`);
     return;
   }
 
