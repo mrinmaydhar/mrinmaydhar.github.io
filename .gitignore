@@ -6,3 +6,6 @@
 *.fdb_latexmk
 *.synctex.gz
 secrets.env
+node_modules/
+.wrangler/
+public/
