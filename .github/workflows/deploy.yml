@@ -68,6 +68,7 @@ jobs:
       contents: read
     env:
       WRANGLER_SEND_METRICS: 'false'
+      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Mrinmay_Dhar_Resume.pdf' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -26,6 +26,7 @@ module.exports = async function verifySite({
   url,
   canonicalUrl = url,
   directory,
+  resumeFilename = process.env.RESUME_PDF_FILENAME,
   fetchImpl = globalThis.fetch,
   sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
   attempts = 6,
@@ -33,9 +34,17 @@ module.exports = async function verifySite({
 } = {}) {
   const base = siteUrl(url);
   const canonical = siteUrl(canonicalUrl);
+  if (!resumeFilename || !/^[A-Za-z0-9_-]+\.pdf$/.test(resumeFilename) || resumeFilename === 'main.pdf') {
+    throw new Error('RESUME_PDF_FILENAME must be a PDF filename with only letters, numbers, underscores, or hyphens, and must not be main.pdf.');
+  }
+  const assets = [...ASSETS, {
+    url: `/resume/${resumeFilename}`,
+    file: `resume/${resumeFilename}`,
+    type: 'application/pdf',
+  }];
   const checks = directory
-    ? [...PAGES, ...ASSETS, { url: '/__workers_missing_page_check__', status: 404 }]
-    : ASSETS;
+    ? [...PAGES, ...assets, { url: '/__workers_missing_page_check__', status: 404 }]
+    : assets;
 
   for (const check of checks) {
     const expected = directory && check.file

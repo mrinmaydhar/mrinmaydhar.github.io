@@ -10,6 +10,8 @@ jobs:
     name: Build static site
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Mrinmay_Dhar_Resume.pdf' }}
     permissions:
       contents: read
     steps:
@@ -38,6 +40,10 @@ jobs:
             echo "::error::The compiled resume is missing or empty; refusing to publish an incomplete site."
             exit 1
           fi
+          if [[ ! "$RESUME_PDF_FILENAME" =~ ^[A-Za-z0-9_-]+\.pdf$ ]] || [ "$RESUME_PDF_FILENAME" = main.pdf ]; then
+            echo "::error::RESUME_PDF_FILENAME must be a PDF filename with only letters, numbers, underscores, or hyphens, and must not be main.pdf."
+            exit 1
+          fi
 
           mkdir -p public
 
@@ -56,6 +62,9 @@ jobs:
               cp "$dir/index.html" "public/$slug/index.html"
             fi
           done < <(find . -path './.git' -prune -o -path './public' -prune -o -name 'main.pdf' -print0)
+
+          cp resume/main.pdf "public/resume/$RESUME_PDF_FILENAME"
+          sed "s/__RESUME_PDF_FILENAME__/$RESUME_PDF_FILENAME/g" resume/index.html > public/resume/index.html
 
           echo "--- Final site structure ---"
           find public -type f | sort
