@@ -4,7 +4,7 @@ const { createTestHarness } = require('wrangler');
 const verifySite = require('./verify-site.cjs');
 
 async function main() {
-  const server = createTestHarness({ workers: [{ configPath: 'wrangler.jsonc' }] });
+  const server = createTestHarness({ workers: [{ configPath: 'wrangler.json' }] });
   try {
     const { url: localUrl } = await server.listen();
     await verifySite({

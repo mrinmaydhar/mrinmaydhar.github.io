@@ -1,0 +1,84 @@
+'use strict';
+
+async function getPullRequest(github, context, number) {
+  const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+  return data;
+}
+
+function isCurrent(pr, repoId, head) {
+  return pr.state === 'open' && pr.base.ref === 'main' && pr.base.repo.id === repoId &&
+    pr.head.repo?.id === repoId && pr.head.sha === head;
+}
+
+function isSiteChange(filename) {
+  return Boolean(filename) && filename !== 'README.md' && !filename.startsWith('docs/');
+}
+
+async function prepare({ github, context, core }) {
+  const run = context.payload.workflow_run;
+  const repoId = context.payload.repository.id;
+  const head = run.head_sha;
+  const matches = (run.pull_requests ?? []).filter(pr =>
+    pr.base.ref === 'main' && pr.base.repo.id === repoId && pr.head.repo.id === repoId &&
+    pr.head.sha === head && pr.head.ref === run.head_branch);
+  const number = matches[0]?.number;
+  if (matches.length !== 1 || !Number.isSafeInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(head)) {
+    core.info('The CI run has no unique same-repository PR to main.');
+    return;
+  }
+
+  const pr = await getPullRequest(github, context, number);
+  if (!isCurrent(pr, repoId, head)) {
+    core.info('The PR closed or changed since the CI run started.');
+    return;
+  }
+
+  const files = await github.paginate(github.rest.pulls.listFiles, {
+    ...context.repo, pull_number: number, per_page: 100,
+  });
+  // If the file list is incomplete, require a preview.
+  const needed = files.length !== pr.changed_files ||
+    files.some(file => isSiteChange(file.filename) || isSiteChange(file.previous_filename));
+  core.setOutput('number', number);
+  core.setOutput('head', head);
+  core.setOutput('needed', needed);
+}
+
+async function confirmCurrent({ github, context }) {
+  const pr = await getPullRequest(github, context, Number(process.env.PR_NUMBER));
+  if (!isCurrent(pr, context.payload.repository.id, process.env.PR_HEAD)) {
+    throw new Error('The PR closed or changed since the CI run started.');
+  }
+}
+
+async function report({ github, context }) {
+  const { PR_HEAD, PR_NUMBER, PREVIEW_NEEDED, PREVIEW_RESULT } = process.env;
+  const pr = await getPullRequest(github, context, Number(PR_NUMBER));
+  if (!isCurrent(pr, context.payload.repository.id, PR_HEAD)) return;
+
+  let state = 'failure';
+  let description = 'Preview deployment or live check failed.';
+  if (context.payload.workflow_run.conclusion !== 'success') {
+    description = 'CI Gate must pass before a preview can deploy.';
+  } else if (PREVIEW_NEEDED === 'false') {
+    state = 'success';
+    description = 'Documentation changes do not need a preview.';
+  } else if (PREVIEW_RESULT === 'success') {
+    state = 'success';
+    description = 'Private preview deployed and verified.';
+  }
+
+  const { owner, repo } = context.repo;
+  await github.rest.repos.createCommitStatus({
+    owner, repo, sha: PR_HEAD, state, description,
+    context: 'Private PR Preview',
+    target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+  });
+}
+
+async function isClosed({ github, context }) {
+  const pr = await getPullRequest(github, context, context.issue.number);
+  return pr.state === 'closed';
+}
+
+module.exports = { prepare, confirmCurrent, report, isClosed };

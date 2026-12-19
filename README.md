@@ -21,7 +21,7 @@ Site and deployment changes trigger publication. PRs that change only README or
 `docs/` skip the site build. Website and viewer changes reuse the cached PDF.
 LaTeX runs when resume inputs or the build workflow change, or the cache is absent.
 The viewer uses the `RESUME_PDF_FILENAME` repository variable for the download
-filename (default: `Mrinmay_Dhar_Resume.pdf`). Use letters, numbers, underscores,
+filename (default: `Resume.pdf`). Use letters, numbers, underscores,
 or hyphens and a lowercase `.pdf` extension; do not use `main.pdf`. The old
 `main.pdf` URL remains available. After changing the variable, manually deploy
 the site; monitoring may fail until the deployment finishes.
@@ -32,19 +32,62 @@ Use the `production` environment. Allow only the `main` branch.
 
 | Location | Setting | Value |
 |---|---|---|
-| Repository variable | `SITE_DOMAIN` | `mrinmaydhar.com` |
+| Repository variable | `SITE_DOMAIN` | Public hostname without `https://` or `www`, for example `mrinmaydhar.com` |
+| Repository variable | `CLOUDFLARE_WORKER_NAME` | Name of the Worker, for example `mrinmaydhar-site` |
+| Repository variable | `CLOUDFLARE_WORKERS_DEV_SUBDOMAIN` | Account subdomain label, for example `mrinmaydhar` |
+| Repository variable (optional) | `CLOUDFLARE_PREVIEW_DOMAIN` | Preview base hostname, for example `preview.example.com`; leave unset for `workers.dev` previews |
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | `true` |
 | Environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 | Environment secret | `CLOUDFLARE_API_TOKEN` | Workers Admin for this account; Zone Read for this domain |
 
 - Keep the Workers **Free** plan.
 - Keep **Full (strict)** SSL mode.
-- Keep both custom domains and the `www` redirect to `mrinmaydhar.com`.
+- Keep the domains for `SITE_DOMAIN` and `www.SITE_DOMAIN`, and the `www` redirect to `SITE_DOMAIN`.
 - Do not add DNS Write, Cache Purge, or redirect-edit permissions.
 - Keep GitHub Pages unpublished with **GitHub Actions** as its source.
 - For a manual deployment, run **Deploy Site** from `main`. Enter `DEPLOY_PRODUCTION`.
 - To pause deployment and monitoring, set `WORKERS_PRODUCTION_ENABLED=false`.
   The published site remains available.
+
+`wrangler.json` is the local build configuration. The deploy workflow generates
+its Worker name and routes from the Actions variables, including the production
+`workers.dev` address used for the live file check. `SITE_DOMAIN` also supplies
+the canonical origin in the built HTML metadata.
+
+### PR previews
+
+The **Dev Preview** workflow deploys one private Worker Preview per PR from a
+repository branch after **CI Gate** passes. Open the **Private PR Preview**
+status details to find the link. When the PR closes, the workflow removes its
+preview. Documentation changes skip deployment. For a fork contribution that
+needs a preview, review the changes and open a PR from a repository branch.
+
+In GitHub, create a `dev` environment and allow only the `main` branch. Add
+`CLOUDFLARE_ACCOUNT_ID` as an environment variable. Add these environment secrets:
+
+| Name | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare account API token with Editor access to the selected Worker only |
+| `CF_ACCESS_CLIENT_ID` | Client ID of the Access service token for GitHub preview checks |
+| `CF_ACCESS_CLIENT_SECRET` | Client secret of the same Access service token |
+
+In Cloudflare Access, allow Cloudflare account members and add a Service Auth
+policy for that token to the existing app for this Worker's preview URLs. Set up
+Access before enabling preview URLs. After a pilot PR passes the live and Access
+checks, require **Private PR Preview** in the `main` ruleset.
+
+For a custom preview hostname, set `CLOUDFLARE_PREVIEW_DOMAIN` and configure
+matching TLS and Access in Cloudflare. The deploy workflow adds the hostname
+for preview traffic. Changing domain connections can require `Workers Routes
+Write` for the affected zone. The `workers.dev` production address stays
+available for the live check.
+
+### Use a fork for a different site
+
+Create the GitHub environments, variables, secrets, and merge rules in the fork.
+Set up the Worker, domains, `www` redirect, and preview Access in your Cloudflare
+account. Replace the site content in `web/` and `resume/`, and update
+[CODEOWNERS](.github/CODEOWNERS) if you use code owner reviews.
 
 ## Checks
 
