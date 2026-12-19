@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Mrinmay_Dhar_Resume.pdf' }}
+      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Resume.pdf' }}
     permissions:
       contents: read
     steps:

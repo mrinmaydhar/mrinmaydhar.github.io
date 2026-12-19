@@ -11,7 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Mrinmay_Dhar_Resume.pdf' }}
+      RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Resume.pdf' }}
+      SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
     permissions:
       contents: read
     steps:
@@ -34,6 +35,13 @@ jobs:
           root_file: resume/main.tex
           work_in_root_file_dir: true
 
+      - name: Set up latest Node.js LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 'lts/*'
+          check-latest: true
+          package-manager-cache: false
+
       - name: Prepare Output
         run: |
           if [ ! -s resume/main.pdf ]; then
@@ -48,7 +56,7 @@ jobs:
           mkdir -p public
 
           # Copy root web assets
-          cp -r web/* public/
+          cp -R web/* public/
 
           # For each directory containing a compiled PDF, create a matching subpath
           while IFS= read -r -d '' pdf; do
@@ -64,17 +72,10 @@ jobs:
           done < <(find . -path './.git' -prune -o -path './public' -prune -o -name 'main.pdf' -print0)
 
           cp resume/main.pdf "public/resume/$RESUME_PDF_FILENAME"
-          sed "s/__RESUME_PDF_FILENAME__/$RESUME_PDF_FILENAME/g" resume/index.html > public/resume/index.html
+          node .github/scripts/render-site.cjs
 
           echo "--- Final site structure ---"
           find public -type f | sort
-
-      - name: Set up latest Node.js LTS
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 'lts/*'
-          check-latest: true
-          package-manager-cache: false
 
       - name: Validate Workers deployment without publishing
         env:
