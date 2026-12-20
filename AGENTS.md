@@ -3,8 +3,8 @@
 ## Publish changes
 
 - Create a branch and open a pull request to `main`. Do not push to `main`.
-- Open agent-created pull requests as drafts by default. Run review and CI checks
-  when the work is ready, then mark the pull request ready for review.
+- Open agent-created pull requests as drafts by default. Mark them ready for
+  review when the work is complete so CI and review can start.
 - Leave Renovate pull requests under Renovate's control. Do not change their
   draft state or configured auto-merge behavior.
 - Wait for **Pre-merge Quality Gate** to pass and resolve review threads before merging.
