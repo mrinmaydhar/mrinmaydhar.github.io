@@ -21,7 +21,7 @@ concurrency:
 jobs:
   changes:
     name: Check whether site validation is needed
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -58,6 +58,7 @@ jobs:
 
   hooks:
     name: ${{ github.event_name == 'push' && 'Warm shared tool cache' || 'Lint, security, and tests' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -127,14 +128,14 @@ jobs:
   build:
     name: Build site
     needs: changes
-    if: ${{ needs.changes.outputs.build-required == 'true' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.build-required == 'true' }}
     uses: ./.github/workflows/build-site.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
     permissions:
       contents: read
 
   gate:
     name: Pre-merge Quality Gate
-    if: ${{ always() && github.event_name != 'push' }}
+    if: ${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: [changes, hooks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
