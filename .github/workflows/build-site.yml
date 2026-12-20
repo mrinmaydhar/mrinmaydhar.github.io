@@ -43,39 +43,10 @@ jobs:
           package-manager-cache: false
 
       - name: Prepare Output
-        run: |
-          if [ ! -s resume/main.pdf ]; then
-            echo "::error::The compiled resume is missing or empty; refusing to publish an incomplete site."
-            exit 1
-          fi
-          if [[ ! "$RESUME_PDF_FILENAME" =~ ^[A-Za-z0-9_-]+\.pdf$ ]] || [ "$RESUME_PDF_FILENAME" = main.pdf ]; then
-            echo "::error::RESUME_PDF_FILENAME must be a PDF filename with only letters, numbers, underscores, or hyphens, and must not be main.pdf."
-            exit 1
-          fi
+        run: node .github/scripts/prepare-site.cjs
 
-          mkdir -p public
-
-          # Copy root web assets
-          cp -R web/* public/
-
-          # For each directory containing a compiled PDF, create a matching subpath
-          while IFS= read -r -d '' pdf; do
-            dir="$(dirname "$pdf")"
-            slug="${dir#./}"
-            mkdir -p "public/$slug"
-            cp "$pdf" "public/$slug/main.pdf"
-
-            # Copy the per-directory index.html viewer if it exists
-            if [ -f "$dir/index.html" ]; then
-              cp "$dir/index.html" "public/$slug/index.html"
-            fi
-          done < <(find . -path './.git' -prune -o -path './public' -prune -o -name 'main.pdf' -print0)
-
-          cp resume/main.pdf "public/resume/$RESUME_PDF_FILENAME"
-          node .github/scripts/render-site.cjs
-
-          echo "--- Final site structure ---"
-          find public -type f | sort
+      - name: Render site pages
+        run: node .github/scripts/render-site.cjs
 
       - name: Validate Workers deployment without publishing
         env:

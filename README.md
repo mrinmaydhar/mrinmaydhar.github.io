@@ -7,7 +7,7 @@
 - [web/](web/): website files.
 - [resume/](resume/): LaTeX source and PDF viewer.
 - [.github/workflows/](.github/workflows/): CI, deployment, and monitoring.
-- [.github/scripts/](.github/scripts/): site checks and tests.
+- [.github/scripts/](.github/scripts/): site checks, build preparation, preview artifact validation, and tests.
 
 ## Make a change
 
@@ -99,8 +99,11 @@ account. Replace the site content in `web/` and `resume/`, and update
 
 ## Checks
 
-CI checks workflows, secrets, and scripts. Site builds also check the files in a
-local Workers server. Hook configuration changes warm the shared cache on `main`.
+The CI Gate checks workflows with actionlint and zizmor, scans commit history
+with Gitleaks, and runs the site script tests. Site builds also check the files
+in a local Workers server. CodeQL scans GitHub Actions and JavaScript/TypeScript
+on pull requests, pushes to `main`, and a weekly schedule. Hook configuration
+changes warm the shared cache on `main`.
 
 The public monitor checks HTTPS, the PDF, and the `www` redirect daily at
 03:17 UTC. It does not change settings. Enable GitHub Actions failure notifications.
