@@ -72,7 +72,7 @@ jobs:
           if npx --no-install wrangler preview delete --config wrangler.deploy.json \
               --name "pr-$PR_NUMBER" --skip-confirmation > "$output" 2>&1; then
             echo "Deleted preview pr-$PR_NUMBER."
-          elif rg -Fq '[code: 10025]' "$output"; then
+          elif grep -Fq -- '[code: 10025]' "$output"; then
             echo "No preview to delete for PR $PR_NUMBER."
           else
             cat "$output"
