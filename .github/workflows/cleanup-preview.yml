@@ -1,0 +1,80 @@
+name: Clean Up PR Preview
+
+# Only code from main runs here. GitHub limits this event to this workflow.
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of a closed PR from this repository
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete closed PR preview
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: workers-preview-${{ github.event.pull_request.number || inputs.pr_number }}
+      cancel-in-progress: false
+    environment:
+      name: dev
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read # Recheck the PR after waiting for its deployment.
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+      CLOUDFLARE_WORKERS_DEV_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_DEV_SUBDOMAIN }}
+      CLOUDFLARE_PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Checkout cleanup code from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 'lts/*'
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Install Wrangler and prepare its configuration
+        run: |
+          npm ci
+          node .github/scripts/prepare-deployment.cjs preview
+
+      - name: Confirm the PR is closed
+        id: closed
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: return await require('./.github/scripts/preview-pr.cjs').isClosed({github, context})
+
+      - name: Delete the preview if present
+        if: steps.closed.outputs.result == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          output="$RUNNER_TEMP/preview-cleanup.txt"
+          if npx --no-install wrangler preview delete --config wrangler.deploy.json \
+              --name "pr-$PR_NUMBER" --skip-confirmation > "$output" 2>&1; then
+            echo "Deleted preview pr-$PR_NUMBER."
+          elif rg -Fq '[code: 10025]' "$output"; then
+            echo "No preview to delete for PR $PR_NUMBER."
+          else
+            cat "$output"
+            exit 1
+          fi

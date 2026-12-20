@@ -56,11 +56,14 @@ the canonical origin in the built HTML metadata.
 
 ### PR previews
 
-The **Dev Preview** workflow deploys one private Worker Preview per PR from a
-repository branch after **CI Gate** passes. Open the **Private PR Preview**
-status details to find the link. When the PR closes, the workflow removes its
-preview. Documentation changes skip deployment. For a fork contribution that
-needs a preview, review the changes and open a PR from a repository branch.
+**CI Gate** also runs on drafts. For a ready PR from a repository branch,
+**Dev Preview** deploys a private Worker Preview after **CI Gate** passes. New
+commits to a ready PR update the same preview. Open the **Private PR Preview**
+status details to find the link. **Clean Up PR Preview** removes the preview
+when the PR closes or merges. To retry cleanup, run that workflow manually from
+`main` with the PR number. Documentation changes skip deployment. For a fork
+contribution that needs a preview, review the changes and open a PR from a
+repository branch.
 
 In GitHub, create a `dev` environment and allow only the `main` branch. Add
 `CLOUDFLARE_ACCOUNT_ID` as an environment variable. Add these environment secrets:
@@ -75,6 +78,11 @@ In Cloudflare Access, allow Cloudflare account members and add a Service Auth
 policy for that token to the existing app for this Worker's preview URLs. Set up
 Access before enabling preview URLs. After a pilot PR passes the live and Access
 checks, require **Private PR Preview** in the `main` ruleset.
+
+In GitHub Actions policies, allow `pull_request_target` and `workflow_dispatch`
+for `.github/workflows/cleanup-preview.yml` and limit the allowed actors to the
+repository maintainers and the Renovate app. The workflow uses code from
+`main` and verifies that the PR is closed before deleting its preview.
 
 For a custom preview hostname, set `CLOUDFLARE_PREVIEW_DOMAIN` and configure
 matching TLS and Access in Cloudflare. The deploy workflow adds the hostname
@@ -108,7 +116,12 @@ git diff --check
 
 ## Dependency updates
 
-[Renovate](.github/renovate.json) merges minor and patch updates after the
-seven-day release delay, successful CI, and branch checks. Merges occur on
-Renovate runs, not immediately. Review major and digest-only updates manually.
-Use the **Dependency Dashboard** issue to check pending updates.
+[Renovate](.github/renovate.json) merges dependency PRs, including major
+updates, after the release is at least seven days old and both required checks
+pass on an up-to-date branch. Merges occur on Renovate runs. Use the
+**Dependency Dashboard** issue to check pending updates, including releases
+without a verifiable release date.
+
+If you block force pushes on all branches, give the Renovate app a bypass
+only on `renovate/**` branches so it can rebase its PRs. Keep the required checks
+and force-push protection on `main`.

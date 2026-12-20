@@ -1,19 +1,20 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Pinned Actions, pre-commit hooks, and CI Python tools. Renovate merges minor/patch updates itself, only when CI is green, the branch is current, and no one else pushed to it.",
+  "description": "Merge tested dependency updates after the release is at least seven days old.",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigestsToSemver",
     ":enablePreCommit"
   ],
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "internalChecksFilter": "strict",
+  "automerge": true,
+  "automergeType": "pr",
   "platformAutomerge": false,
-  "packageRules": [
-    {
-      "description": "Major updates and digest-only changes (moved tags) stay in separate PRs for manual review.",
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "non-major dependencies",
-      "automerge": true
-    }
-  ]
+  "rebaseWhen": "behind-base-branch",
+  "vulnerabilityAlerts": {
+    "automerge": true,
+    "minimumReleaseAge": "7 days"
+  }
 }

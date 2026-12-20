@@ -5,9 +5,6 @@ on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
     workflows: [CI Gate]
     types: [completed]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
 
 permissions: {}
 
@@ -17,7 +14,7 @@ env:
   CLOUDFLARE_PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN }}
 
 concurrency:
-  group: preview-event-${{ github.event_name }}-${{ github.event.workflow_run.id || github.event.pull_request.number }}
+  group: preview-event-${{ github.event_name }}-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -66,7 +63,7 @@ jobs:
     permissions:
       actions: read # Download the artifact from the CI run.
       contents: read
-      pull-requests: read # Check that the PR is still open at the same commit.
+      pull-requests: read # Check that the PR is still ready at the same commit.
     env:
       PR_NUMBER: ${{ needs.prepare.outputs.pr }}
       RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Resume.pdf' }}
@@ -104,7 +101,7 @@ jobs:
           fi
           mv "$RUNNER_TEMP/preview-assets" public
 
-      - name: Confirm the PR still points to the checked commit
+      - name: Confirm the PR is still ready at the checked commit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_HEAD: ${{ needs.prepare.outputs.head }}
@@ -142,7 +139,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read # Avoid posting a result for a closed or updated PR.
+      pull-requests: read # Report only on ready PRs at the checked commit.
       statuses: write # Record the preview result on the exact PR commit.
     steps:
       - name: Checkout workflow scripts from main
@@ -160,66 +157,3 @@ jobs:
           PREVIEW_RESULT: ${{ needs.deploy.result }}
         with:
           script: await require('./.github/scripts/preview-pr.cjs').report({github, context})
-
-  cleanup:
-    name: Delete the closed PR preview
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.id == github.event.repository.id
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: workers-preview-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
-    environment:
-      name: dev
-      deployment: false
-    permissions:
-      contents: read
-      pull-requests: read # Skip cleanup if the PR was reopened.
-    env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      WRANGLER_SEND_METRICS: 'false'
-    steps:
-      - name: Checkout deployment code from main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up Node.js LTS
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 'lts/*'
-          check-latest: true
-          package-manager-cache: false
-
-      - name: Install the deployment tool from main
-        run: npm ci
-
-      - name: Confirm the PR is closed
-        id: closed
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: return await require('./.github/scripts/preview-pr.cjs').isClosed({github, context})
-
-      - name: Prepare the preview configuration
-        if: steps.closed.outputs.result == 'true'
-        run: node .github/scripts/prepare-deployment.cjs preview
-
-      - name: Delete the preview if present
-        if: steps.closed.outputs.result == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          output="$RUNNER_TEMP/preview-cleanup.txt"
-          if npx --no-install wrangler preview delete --config wrangler.deploy.json \
-              --name "pr-$PR_NUMBER" --skip-confirmation > "$output" 2>&1; then
-            echo "Deleted preview pr-$PR_NUMBER."
-          elif rg -Fq '[code: 10025]' "$output"; then
-            echo "No preview to delete for PR $PR_NUMBER."
-          else
-            cat "$output"
-            exit 1
-          fi

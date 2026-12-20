@@ -5,9 +5,9 @@ async function getPullRequest(github, context, number) {
   return data;
 }
 
-function isCurrent(pr, repoId, head) {
-  return pr.state === 'open' && pr.base.ref === 'main' && pr.base.repo.id === repoId &&
-    pr.head.repo?.id === repoId && pr.head.sha === head;
+function isCurrentAndReady(pr, repoId, head) {
+  return pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' &&
+    pr.base.repo.id === repoId && pr.head.repo?.id === repoId && pr.head.sha === head;
 }
 
 function isSiteChange(filename) {
@@ -28,8 +28,8 @@ async function prepare({ github, context, core }) {
   }
 
   const pr = await getPullRequest(github, context, number);
-  if (!isCurrent(pr, repoId, head)) {
-    core.info('The PR closed or changed since the CI run started.');
+  if (!isCurrentAndReady(pr, repoId, head)) {
+    core.info('The PR is no longer ready for review at the checked commit.');
     return;
   }
 
@@ -46,15 +46,15 @@ async function prepare({ github, context, core }) {
 
 async function confirmCurrent({ github, context }) {
   const pr = await getPullRequest(github, context, Number(process.env.PR_NUMBER));
-  if (!isCurrent(pr, context.payload.repository.id, process.env.PR_HEAD)) {
-    throw new Error('The PR closed or changed since the CI run started.');
+  if (!isCurrentAndReady(pr, context.payload.repository.id, process.env.PR_HEAD)) {
+    throw new Error('The PR is no longer ready for review at the checked commit.');
   }
 }
 
 async function report({ github, context }) {
   const { PR_HEAD, PR_NUMBER, PREVIEW_NEEDED, PREVIEW_RESULT } = process.env;
   const pr = await getPullRequest(github, context, Number(PR_NUMBER));
-  if (!isCurrent(pr, context.payload.repository.id, PR_HEAD)) return;
+  if (!isCurrentAndReady(pr, context.payload.repository.id, PR_HEAD)) return;
 
   let state = 'failure';
   let description = 'Preview deployment or live check failed.';
@@ -76,9 +76,15 @@ async function report({ github, context }) {
   });
 }
 
-async function isClosed({ github, context }) {
-  const pr = await getPullRequest(github, context, context.issue.number);
-  return pr.state === 'closed';
+async function isClosed({ github, context, env = process.env }) {
+  const number = Number(env.PR_NUMBER);
+  if (!/^[1-9][0-9]*$/.test(env.PR_NUMBER) || !Number.isSafeInteger(number)) {
+    throw new Error('Set a valid pull request number for preview cleanup.');
+  }
+  const pr = await getPullRequest(github, context, number);
+  const repoId = context.payload.repository.id;
+  return pr.state === 'closed' && pr.base.ref === 'main' &&
+    pr.base.repo.id === repoId && pr.head.repo?.id === repoId;
 }
 
 module.exports = { prepare, confirmCurrent, report, isClosed };

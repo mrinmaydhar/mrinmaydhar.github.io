@@ -70,13 +70,14 @@ async function main() {
     throw new Error('The preview and deployment URLs do not match the configured hosts.');
   }
 
-  await verifySite({
-    url: deployment.href,
-    directory: 'public',
-    fetchImpl: authenticate(deployment.origin, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET),
-  });
-  await verifyAccess(deployment);
-  await verifyAccess(preview);
+  for (const url of [deployment, preview]) {
+    await verifySite({
+      url: url.href,
+      directory: 'public',
+      fetchImpl: authenticate(url.origin, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET),
+    });
+    await verifyAccess(url);
+  }
   appendFileSync(GITHUB_OUTPUT, `url=${preview.href}\n`);
   appendFileSync(GITHUB_STEP_SUMMARY, `[Open the private PR preview](${preview.href})\n`);
 }
