@@ -58,9 +58,10 @@ the canonical origin in the built HTML metadata.
 
 The **Dev Preview** workflow deploys one private Worker Preview per PR from a
 repository branch after **CI Gate** passes. Open the **Private PR Preview**
-status details to find the link. When the PR closes, the workflow removes its
-preview. Documentation changes skip deployment. For a fork contribution that
-needs a preview, review the changes and open a PR from a repository branch.
+status details to find the link. The workflow removes closed PR previews
+every hour. To run cleanup now, run **Dev Preview** manually from `main`.
+Documentation changes skip deployment. For a fork contribution that needs a
+preview, review the changes and open a PR from a repository branch.
 
 In GitHub, create a `dev` environment and allow only the `main` branch. Add
 `CLOUDFLARE_ACCOUNT_ID` as an environment variable. Add these environment secrets:
