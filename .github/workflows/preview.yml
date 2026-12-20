@@ -63,7 +63,7 @@ jobs:
     permissions:
       actions: read # Download the artifact from the CI run.
       contents: read
-      pull-requests: read # Check that the PR is still open at the same commit.
+      pull-requests: read # Check that the PR is still ready at the same commit.
     env:
       PR_NUMBER: ${{ needs.prepare.outputs.pr }}
       RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Resume.pdf' }}
@@ -101,7 +101,7 @@ jobs:
           fi
           mv "$RUNNER_TEMP/preview-assets" public
 
-      - name: Confirm the PR still points to the checked commit
+      - name: Confirm the PR is still ready at the checked commit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_HEAD: ${{ needs.prepare.outputs.head }}
@@ -139,7 +139,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read # Avoid posting a result for a closed or updated PR.
+      pull-requests: read # Report only on ready PRs at the checked commit.
       statuses: write # Record the preview result on the exact PR commit.
     steps:
       - name: Checkout workflow scripts from main

@@ -2,7 +2,52 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { isClosed } = require('./preview-pr.cjs');
+const { prepare, isClosed } = require('./preview-pr.cjs');
+
+test('only a ready PR at the checked commit can schedule a preview', async t => {
+  const repo = { id: 1 };
+  const head = { repo, sha: 'a'.repeat(40), ref: 'feature' };
+  const base = { repo, ref: 'main' };
+  const context = {
+    repo: { owner: 'example', repo: 'site' },
+    payload: {
+      repository: repo,
+      workflow_run: {
+        head_sha: head.sha, head_branch: head.ref,
+        pull_requests: [{ number: 42, head, base }],
+      },
+    },
+  };
+
+  for (const [description, draft, sha, expected] of [
+    ['draft', true, head.sha, {}],
+    ['ready', false, head.sha, { number: 42, head: head.sha, needed: true }],
+    ['updated after CI', false, 'b'.repeat(40), {}],
+  ]) {
+    await t.test(description, async () => {
+      const outputs = {};
+      const github = {
+        rest: {
+          pulls: {
+            async get() {
+              return { data: { state: 'open', draft, base, head: { ...head, sha }, changed_files: 1 } };
+            },
+            listFiles: () => {},
+          },
+        },
+        async paginate() {
+          assert.equal(description, 'ready');
+          return [{ filename: 'web/index.html' }];
+        },
+      };
+      await prepare({
+        github, context,
+        core: { info: () => {}, setOutput: (name, value) => { outputs[name] = value; } },
+      });
+      assert.deepEqual(outputs, expected);
+    });
+  }
+});
 
 test('only closed PRs from this repository to main can delete previews', async t => {
   const context = {

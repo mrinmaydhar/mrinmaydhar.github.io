@@ -56,8 +56,9 @@ the canonical origin in the built HTML metadata.
 
 ### PR previews
 
-The **Dev Preview** workflow deploys one private Worker Preview per PR from a
-repository branch after **CI Gate** passes. Open the **Private PR Preview**
+**CI Gate** also runs on drafts. For a ready PR from a repository branch,
+**Dev Preview** deploys a private Worker Preview after **CI Gate** passes. New
+commits to a ready PR update the same preview. Open the **Private PR Preview**
 status details to find the link. **Clean Up PR Preview** removes the preview
 when the PR closes or merges. To retry cleanup, run that workflow manually from
 `main` with the PR number. Documentation changes skip deployment. For a fork
