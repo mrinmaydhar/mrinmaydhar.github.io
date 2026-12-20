@@ -94,12 +94,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
 
       - name: Prepare the static files
-        run: |
-          if [[ -n "$(find "$RUNNER_TEMP/preview-assets" ! -type f ! -type d -print -quit)" ]]; then
-            echo '::error::The artifact must contain only regular files and directories.'
-            exit 1
-          fi
-          mv "$RUNNER_TEMP/preview-assets" public
+        run: node .github/scripts/prepare-preview-artifact.cjs
 
       - name: Confirm the PR is still ready at the checked commit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

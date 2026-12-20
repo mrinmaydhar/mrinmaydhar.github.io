@@ -10,6 +10,7 @@ on:
       - 'package-lock.json'
       - 'wrangler.json'
       - '.github/scripts/prepare-deployment.cjs'
+      - '.github/scripts/prepare-site.cjs'
       - '.github/scripts/render-site.cjs'
       - '.github/scripts/site-settings.cjs'
       - '.github/scripts/verify-site.cjs'
