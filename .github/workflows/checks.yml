@@ -20,8 +20,10 @@ concurrency:
 
 jobs:
   changes:
-    name: Check whether site validation is needed
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    name: Review dependencies and determine site changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -29,6 +31,23 @@ jobs:
     outputs:
       build-required: ${{ steps.changes.outputs.required }}
     steps:
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        id: dependencies
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # Wrangler ships the site even though npm classifies it as development.
+          fail-on-scopes: runtime, development, unknown
+          fail-on-severity: low
+          license-check: false
+          retry-on-snapshot-warnings: true
+
+      - name: Require a dependency comparison
+        if: github.event_name == 'pull_request' && steps.dependencies.outputs.dependency-changes == ''
+        run: |
+          echo "::error::Dependency Review returned no comparison."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,19 +104,21 @@ jobs:
           package-manager-cache: false
 
       - name: Cache pre-commit environments
+        id: hook-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: pre-commit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml', '.github/ci-requirements.txt') }}
 
       - name: Install pre-commit and verify tool prerequisites
+        if: ${{ github.event_name != 'push' || steps.hook-cache.outputs.cache-hit != 'true' }}
         run: |
           python -m pip install -r .github/ci-requirements.txt
           go version
           shellcheck --version
 
       - name: Warm shared hook environments
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' && steps.hook-cache.outputs.cache-hit != 'true' }}
         run: pre-commit install-hooks
 
       - name: Run shared pre-commit checks
@@ -128,7 +149,7 @@ jobs:
   build:
     name: Build site
     needs: changes
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.build-required == 'true' }}
+    if: ${{ needs.changes.result == 'success' && needs.changes.outputs.build-required == 'true' }}
     uses: ./.github/workflows/build-site.yml # zizmor: ignore[self-repository] actionlint cannot parse $/ yet
     permissions:
       contents: read

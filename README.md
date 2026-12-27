@@ -45,7 +45,8 @@ or path.
 2. Edit the files in `web/` or `resume/` and preview the result locally.
 3. Open a draft pull request to `main`. Mark it ready for review when the
    change is complete.
-4. Wait for **Pre-merge Quality Gate** to pass and resolve review threads.
+4. Wait for **Pre-merge Quality Gate**, **Private PR Preview**, and CodeQL
+   to pass. Resolve review threads.
 5. Merge with a merge commit. Use GitHub auto-merge when the required checks
    and reviews are in place.
 
@@ -69,11 +70,15 @@ underscores, or hyphens and a lowercase `.pdf` extension. Do not use
 After changing the variable, manually deploy the site. Monitoring may fail
 until deployment finishes.
 
-**CI Gate** runs lint and security checks and scans commit history for secrets.
+**CI Gate** checks dependency changes on ready pull requests. It blocks new
+known vulnerabilities in all scopes, including development tools such as
+Wrangler. It also runs lint and security checks and scans commit history for
+secrets. A push that changes the hook setup only warms the shared tool cache.
 Changes to scripts and selected workflows also run the site script tests.
 Site builds validate the files with a local Workers server. **CodeQL** scans
 GitHub Actions and JavaScript/TypeScript on pull requests, pushes to `main`,
-and a weekly schedule.
+and a weekly schedule. The main ruleset requires CodeQL results and blocks
+new security alerts at every severity and other alerts at error level.
 
 For local checks, install Python 3, Go, Node.js LTS, and ShellCheck. Then run
 
