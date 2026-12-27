@@ -52,10 +52,17 @@ function fixture() {
         },
       },
     },
-    async request() { return { data: reports }; },
+    async request(route, options) {
+      assert.equal(route, 'GET /repos/{owner}/{repo}/code-scanning/analyses');
+      assert.equal(options.ref, 'refs/heads/main');
+      assert.equal(options.tool_name, 'CodeQL');
+      return { data: reports };
+    },
   };
-  const verify = (sleep = async () => {}) => checkRelease({ context, github, core: { info() {} }, sleep, digest });
-  return { context, scan, reports, release, parents, status, preview, verify };
+  const inputs = { context, github, core: { info() {} } };
+  const verify = (sleep = async () => {}) => checkRelease({ ...inputs, sleep, digest });
+  const monitor = () => checkRelease.checkFreshness(inputs);
+  return { context, scan, reports, release, parents, status, preview, verify, monitor };
 }
 
 test('release waits for both full analyses of the selected commit', async () => {
@@ -69,6 +76,7 @@ test('release waits for both full analyses of the selected commit', async () => 
 test('release refuses stale, partial or failed evidence', async t => {
   for (const [name, change, error] of [
     ['failed job', f => { f.scan.conclusion = 'failure'; }, /did not succeed/],
+    ['missing commit', f => { delete f.context.sha; }, /release commit/],
     ['PR scan', f => { f.scan.event = 'pull_request'; }, /No completed/],
     ['expired scan', f => { f.scan.run_started_at = '2020-01-01'; }, /refresh/],
     ['wrong commit', f => { f.reports[1].commit_sha = 'other'; }, /javascript-typescript/],
@@ -104,4 +112,26 @@ test('manual releases can use changed settings but still need both fresh scans',
   await f.verify();
   f.reports.pop();
   await assert.rejects(f.verify(), /javascript-typescript/);
+});
+
+test('the monitor allows later docs commits but a release needs its own reports', async () => {
+  const f = fixture();
+  for (const report of f.reports) report.commit_sha = f.context.payload.before;
+  await f.monitor();
+  await assert.rejects(f.verify(), /actions/);
+});
+
+test('the monitor checks the latest full result for each language', async () => {
+  for (const change of [
+    { created_at: new Date(Date.now() - 9 * 86_400_000).toISOString() },
+    { created_at: 'invalid' }, { error: 'failed' }, { warning: 'incomplete' },
+    { results_count: 1 }, { rules_count: 0 },
+  ]) {
+    const f = fixture();
+    f.reports.unshift({ ...f.reports[1], ...change });
+    await assert.rejects(f.monitor(), /javascript-typescript/);
+  }
+  const f = fixture();
+  f.reports[0].ref = 'refs/pull/1/merge';
+  await assert.rejects(f.monitor(), /actions/);
 });

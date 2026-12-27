@@ -21,10 +21,9 @@ function previewFixture() {
   const latest = { ...run };
   const outputs = {};
   const statuses = [];
-  const files = [{ filename: 'web/index.html' }];
   const github = {
     rest: {
-      pulls: { async get() { return { data: pr }; }, listFiles() {} },
+      pulls: { async get() { return { data: pr }; } },
       actions: {
         async listWorkflowRuns(params) {
           assert.deepEqual(params, {
@@ -36,14 +35,13 @@ function previewFixture() {
       },
       repos: { async createCommitStatus(value) { statuses.push(value); } },
     },
-    async paginate() { return files; },
   };
   const core = { info() {}, setOutput(name, value) { outputs[name] = value; } };
   const env = {
     PR_NUMBER: '42', PR_HEAD: head.sha, PREVIEW_NEEDED: 'true', PREVIEW_RESULT: 'success',
     SITE_DIGEST: 'd'.repeat(64),
   };
-  return { github, core, context, env, run, pr, latest, outputs, statuses, files };
+  return { github, core, context, env, run, pr, latest, outputs, statuses, checkChanges: () => true };
 }
 
 test('only the latest ready attempt can schedule, deploy or report a preview', async t => {
@@ -122,14 +120,19 @@ test('a real CI failure is visible even if no preview was needed', async () => {
   assert.equal(f.statuses[0].state, 'failure');
 });
 
-test('renaming site files or receiving an incomplete file list still requires a preview', async () => {
-  for (const file of [{ filename: 'docs/old.md', previous_filename: 'web/index.html' }, null]) {
-    const f = previewFixture();
-    if (file) f.files[0] = file;
-    else f.files.length = 0;
-    await prepare(f);
-    assert.equal(f.outputs.needed, true);
-  }
+test('a preview exemption uses the verified base and head and still reports success', async () => {
+  const f = previewFixture();
+  f.checkChanges = (...args) => {
+    assert.deepEqual(args, ['pull_request', f.pr.base.sha, f.pr.head.sha]);
+    return false;
+  };
+  await prepare(f);
+  assert.equal(f.outputs.needed, false);
+  f.env.PREVIEW_NEEDED = 'false';
+  f.env.PREVIEW_RESULT = 'skipped';
+  await report(f);
+  assert.equal(f.statuses[0].state, 'success');
+  assert.match(f.statuses[0].description, /No preview needed/);
 });
 
 test('only closed PRs from this repository to main can delete previews', async t => {

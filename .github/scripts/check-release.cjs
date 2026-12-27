@@ -4,6 +4,27 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const workflow = '.github/workflows/codeql.yml';
 const languages = ['actions', 'javascript-typescript'];
+const maxAge = 8 * 86_400_000; // Weekly scans plus one day for scheduling delays.
+
+// GitHub returns the newest analyses first. Never look past a failed report for a clean one.
+async function checkReports({ github, context, core }, release) {
+  const ref = 'refs/heads/main';
+  const { data } = await github.request('GET /repos/{owner}/{repo}/code-scanning/analyses', {
+    ...context.repo, ref, tool_name: 'CodeQL', per_page: 100,
+  });
+  const since = release ? release.started : Date.now() - maxAge;
+  for (const language of languages) {
+    const report = data.find(item =>
+      item.ref === ref && item.tool.name === 'CodeQL' &&
+      item.category === `${workflow}:analyze/language:${language}` &&
+      (!release || item.commit_sha === release.sha));
+    if (!report || !(Date.parse(report.created_at) >= since) || report.error || report.warning ||
+        !(report.rules_count > 0) || report.results_count !== 0) {
+      throw new Error(`Missing, stale, incomplete or nonempty CodeQL results for ${language} on ${release?.sha ?? 'main'}.`);
+    }
+    core.info(`CodeQL ${language} analysis ${report.id} passed for ${report.commit_sha} at ${report.created_at}.`);
+  }
+}
 
 // The trusted preview workflow records the digest only after checking both private URLs.
 async function requirePreview(github, context, digest) {
@@ -39,6 +60,7 @@ async function requirePreview(github, context, digest) {
 module.exports = async function checkRelease({ github, context, core, sleep = delay, digest = process.env.SITE_DIGEST }) {
   const { repo, sha, ref, runNumber } = context;
   if (ref !== 'refs/heads/main') throw new Error('Only main can release the site.');
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing release commit.');
 
   for (let attempt = 0; attempt < 30; attempt++) {
     const { data } = await github.rest.actions.listWorkflowRuns({
@@ -54,24 +76,11 @@ module.exports = async function checkRelease({ github, context, core, sleep = de
     }
     if (run.conclusion !== 'success') throw new Error('CodeQL did not succeed on main.');
     const started = Date.parse(run.run_started_at);
-    if (!(started > Date.now() - 8 * 86_400_000)) {
+    if (!(started > Date.now() - maxAge)) {
       throw new Error('Run CodeQL on main to refresh the release evidence.');
     }
 
-    const reports = await github.request('GET /repos/{owner}/{repo}/code-scanning/analyses', {
-      ...repo, ref, tool_name: 'CodeQL', per_page: 100,
-    });
-    for (const language of languages) {
-      const report = reports.data.find(item =>
-        item.ref === ref && item.commit_sha === sha && item.tool.name === 'CodeQL' &&
-        item.category === `${workflow}:analyze/language:${language}` &&
-        Date.parse(item.created_at) >= started);
-      if (!report || report.error || report.warning || !(report.rules_count > 0) || report.results_count !== 0) {
-        throw new Error(`Missing, incomplete or nonempty CodeQL results for ${language} on ${sha}.`);
-      }
-      core.info(`CodeQL ${language} analysis ${report.id} passed for ${sha}.`);
-    }
-
+    await checkReports({ github, context, core }, { sha, started });
     await requirePreview(github, context, digest);
     core.info(`Release inputs verified for site SHA-256 ${digest}.`);
 
@@ -86,3 +95,6 @@ module.exports = async function checkRelease({ github, context, core, sleep = de
   }
   throw new Error('No completed scan for this commit. Run CodeQL on main before retrying.');
 };
+
+// A docs-only merge may postdate the last full scan. Only a release must match an exact SHA.
+module.exports.checkFreshness = inputs => checkReports(inputs);

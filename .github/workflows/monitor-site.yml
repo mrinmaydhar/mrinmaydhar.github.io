@@ -21,6 +21,7 @@ jobs:
       RESUME_PDF_FILENAME: ${{ vars.RESUME_PDF_FILENAME || 'Resume.pdf' }}
     permissions:
       contents: read
+      security-events: read # Verify the age and outcome of both main analyses.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,3 +43,9 @@ jobs:
         env:
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
         run: node .github/scripts/verify-site.cjs public-assets
+
+      - name: Check the latest full CodeQL results on main
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: await require('./.github/scripts/check-release.cjs').checkFreshness({ github, context, core })
