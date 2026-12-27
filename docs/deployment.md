@@ -4,6 +4,19 @@ This guide covers the GitHub and Cloudflare settings for the production site
 and private pull request previews. Use the `production` and `dev` GitHub
 environments. Allow only the `main` branch in each environment.
 
+## Merge requirements
+
+Require an up-to-date PR, resolved conversations and the GitHub Actions
+checks **Pre-merge Quality Gate** and **Private PR Preview**. Require
+CodeQL results for `main` with all security severities and error-level
+alerts. Keep merge commits enabled. The automatic release checks the
+parents of each merge.
+
+Keep the default workflow token read-only and disable automatic PR
+approval by Actions. Require full commit SHAs for external actions and
+allow only GitHub-owned actions and local workflows. Require approval
+for fork workflows from all outside contributors.
+
 ## Production
 
 Set these repository variables and production environment values in GitHub.
@@ -57,13 +70,19 @@ activation or deployment settings.
 
 For automatic and manual releases, the build and CodeQL can run in
 parallel. Before the production job starts, a read-only check requires
-both full CodeQL analyses for the exact commit, with rules executed and
-no reported findings or errors. A newer deployment run supersedes an old
-one. If a scan was incomplete, rerun both categories before retrying the
-latest release.
+both full CodeQL analyses for the exact commit. Each must run rules and
+report no findings, warnings or errors. A newer deployment run supersedes
+an old one. If a scan was incomplete, rerun both categories before retrying
+the latest release.
+
+A documentation-only merge can leave the latest full scan on an earlier
+commit. The daily monitor accepts recent reports from that commit. A
+manual release still needs a full scan of the selected commit. If the
+monitor reports stale evidence, run **CodeQL** on `main`, check both
+analyses, then run **Monitor Public Site**. Neither run publishes the site.
 
 An automatic release also requires a merge commit. The production build
-must have the same SHA-256 digest as the site verified on the PR head.
+must have the same static file digest as the site verified on the PR head.
 The preview workflow must have run from the first parent of the merge.
 If the digests differ, compare the rendered pages, PDF, and repository
 variables before retrying. A confirmed manual deployment can apply changed
@@ -71,16 +90,25 @@ settings without a PR preview. It still requires full CodeQL results.
 
 ## Private pull request previews
 
-For a ready pull request from a repository branch, **Dev Preview** deploys a
-private Worker Preview after **CI Gate** passes. New commits update the same
-preview. Open the **Private PR Preview** status details to find the link.
+For a site change on a ready PR from a repository branch, **Dev Preview**
+deploys a private Worker Preview after **CI Gate** passes. New commits
+update the same preview. Open the **Private PR Preview** status details
+to find the link.
 **Clean Up PR Preview** removes the preview when the pull request closes or
 merges. To retry cleanup, run that workflow manually from `main` with the
 pull request number.
 
-Pull requests that change only `README.md` or `docs/` skip preview deployment.
-For a fork contribution that needs a preview, review the changes and open a
-pull request from a repository branch.
+The workflow on `main` independently
+[compares the Git trees](../.github/scripts/changes.cjs) for the current PR.
+If the files cannot affect the site, the required status records a
+successful exemption. Cleanup still runs on close because
+an earlier commit could have created a preview. Review fork contributions
+and open a PR from a repository branch to get the required preview status.
+
+The PR build tests its own Worker and Wrangler locally without Cloudflare
+secrets. The private preview uses the Worker and deployment tools from
+`main`. The SHA-256 comparison covers the static files. When deployment
+code changes, check its behavior again after the production release.
 
 ### Preview setup
 
