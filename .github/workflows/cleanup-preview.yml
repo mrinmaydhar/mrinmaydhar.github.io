@@ -33,9 +33,9 @@ jobs:
       pull-requests: read # Recheck the PR after waiting for its deployment.
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-      CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+      CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_DEV_WORKER_NAME }}
       CLOUDFLARE_WORKERS_DEV_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_DEV_SUBDOMAIN }}
-      CLOUDFLARE_PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_PREVIEW_DOMAIN }}
+      CLOUDFLARE_PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_DEV_PREVIEW_DOMAIN }}
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - name: Checkout cleanup code from main
