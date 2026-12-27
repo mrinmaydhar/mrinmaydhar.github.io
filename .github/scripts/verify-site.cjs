@@ -2,6 +2,7 @@
 
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
+const { resumeFilename: checkFilename } = require('./site-settings.cjs');
 
 const ASSETS = [
   { url: '/favicon.ico', file: 'favicon.ico', type: 'image/' },
@@ -34,9 +35,7 @@ module.exports = async function verifySite({
 } = {}) {
   const base = siteUrl(url);
   const canonical = siteUrl(canonicalUrl);
-  if (!resumeFilename || !/^[A-Za-z0-9_-]+\.pdf$/.test(resumeFilename) || resumeFilename === 'main.pdf') {
-    throw new Error('RESUME_PDF_FILENAME must be a PDF filename with only letters, numbers, underscores, or hyphens, and must not be main.pdf.');
-  }
+  checkFilename(resumeFilename);
   const assets = [...ASSETS, {
     url: `/resume/${resumeFilename}`,
     file: `resume/${resumeFilename}`,

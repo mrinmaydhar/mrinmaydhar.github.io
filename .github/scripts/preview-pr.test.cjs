@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { prepare, confirmCurrent, report, isClosed } = require('./preview-pr.cjs');
+const { prepare, identifyArtifact, confirmCurrent, report, isClosed } = require('./preview-pr.cjs');
 
 function previewFixture() {
   const repo = { id: 1 };
@@ -10,6 +10,7 @@ function previewFixture() {
   const base = { repo, ref: 'main', sha: 'c'.repeat(40) };
   const run = {
     id: 5, workflow_id: 10, run_attempt: 2, status: 'completed', conclusion: 'success',
+    run_started_at: '2026-01-01T10:00:00Z',
     head_sha: head.sha, head_branch: head.ref, pull_requests: [{ number: 42, head, base }],
   };
   const context = {
@@ -38,7 +39,10 @@ function previewFixture() {
     async paginate() { return files; },
   };
   const core = { info() {}, setOutput(name, value) { outputs[name] = value; } };
-  const env = { PR_NUMBER: '42', PR_HEAD: head.sha, PREVIEW_NEEDED: 'true', PREVIEW_RESULT: 'success' };
+  const env = {
+    PR_NUMBER: '42', PR_HEAD: head.sha, PREVIEW_NEEDED: 'true', PREVIEW_RESULT: 'success',
+    SITE_DIGEST: 'd'.repeat(64),
+  };
   return { github, core, context, env, run, pr, latest, outputs, statuses, files };
 }
 
@@ -71,6 +75,43 @@ test('a current successful preview reports the checked head', async () => {
   await report(f);
   assert.equal(f.statuses[0].sha, f.env.PR_HEAD);
   assert.equal(f.statuses[0].state, 'success');
+  assert.equal(f.statuses[0].description, 'Verified site SHA-256: ' + f.env.SITE_DIGEST);
+});
+
+test('missing digest blocks an otherwise green preview', async () => {
+  const f = previewFixture();
+  delete f.env.SITE_DIGEST;
+  await report(f);
+  assert.equal(f.statuses[0].state, 'failure');
+});
+
+test('only a unique current artifact from the checked PR can reach dev', async () => {
+  const f = previewFixture();
+  const origin = { id: f.run.id, head_sha: f.run.head_sha, repository_id: 1, head_repository_id: 1 };
+  const artifact = {
+    id: 66, name: 'static-site.json', size_in_bytes: 1024, expired: false,
+    digest: 'sha256:' + 'a'.repeat(64), created_at: '2026-01-01T10:00:14Z', workflow_run: origin,
+  };
+  let data = { total_count: 1, artifacts: [artifact] };
+  f.github.rest.actions.listWorkflowRunArtifacts = async params => {
+    assert.equal(params.run_id, f.run.id);
+    assert.equal(params.name, artifact.name);
+    return { data };
+  };
+  await identifyArtifact(f);
+  assert.deepEqual(f.outputs, { id: 66, digest: 'a'.repeat(64) });
+  for (const invalid of [
+    { id: 0 }, { digest: '' }, { expired: true }, { name: 'other' }, { size_in_bytes: 18 * 1024 ** 2 },
+    { created_at: '2026-01-01T09:59:59Z' }, { workflow_run: { ...origin, id: 88 } },
+    { workflow_run: { ...origin, head_sha: 'b'.repeat(40) } }, { workflow_run: { ...origin, head_repository_id: 2 } },
+  ]) {
+    data.artifacts = [{ ...artifact, ...invalid }];
+    await assert.rejects(identifyArtifact(f), /invalid static-site/);
+  }
+  for (const artifacts of [[], [artifact, artifact]]) {
+    data = { total_count: artifacts.length, artifacts };
+    await assert.rejects(identifyArtifact(f), /invalid static-site/);
+  }
 });
 
 test('a real CI failure is visible even if no preview was needed', async () => {

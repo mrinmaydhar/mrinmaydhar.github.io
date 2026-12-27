@@ -2,12 +2,22 @@ name: Build Site
 
 on:
   workflow_call:
+    outputs:
+      digest:
+        description: SHA-256 of the canonical static site bundle
+        value: ${{ jobs.build.outputs.digest }}
+      artifact:
+        description: ID of this build's static site bundle
+        value: ${{ jobs.build.outputs.artifact }}
 
 permissions: {}
 
 jobs:
   build:
     name: Build static site
+    outputs:
+      digest: ${{ steps.site.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -39,11 +49,9 @@ jobs:
           node-version-file: '.node-version'
           package-manager-cache: false
 
-      - name: Prepare Output
+      - name: Render and hash the static site
+        id: site
         run: node .github/scripts/prepare-site.cjs
-
-      - name: Render site pages
-        run: node .github/scripts/render-site.cjs
 
       - name: Validate Workers deployment without publishing
         env:
@@ -53,10 +61,24 @@ jobs:
           ./node_modules/.bin/wrangler deploy --dry-run
           node .github/scripts/verify-build.cjs
 
-      - name: Upload static site
+      # Remove this compatibility upload after main can read the new bundle.
+      - name: Supply the current main preview workflow
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-site
           path: './public'
           if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      - name: Upload the static site as one file
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-site.json
+          path: ${{ runner.temp }}/static-site.json
+          archive: false
+          if-no-files-found: error
+          overwrite: true
           retention-days: 1
