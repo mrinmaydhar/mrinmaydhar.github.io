@@ -5,9 +5,22 @@ async function getPullRequest(github, context, number) {
   return data;
 }
 
-function isCurrentAndReady(pr, repoId, head) {
-  return pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' &&
-    pr.base.repo.id === repoId && pr.head.repo?.id === repoId && pr.head.sha === head;
+async function isCurrentAndReady(github, context, pr, head) {
+  const { repository, workflow_run: run } = context.payload;
+  const checked = run.pull_requests.find(item => item.number === pr.number);
+  if (pr.state !== 'open' || pr.draft !== false || pr.base.ref !== 'main' ||
+      pr.base.repo.id !== repository.id || pr.head.repo?.id !== repository.id ||
+      pr.head.sha !== head || run.head_sha !== head || pr.head.ref !== run.head_branch ||
+      !checked?.base.sha || pr.base.sha !== checked.base.sha) return false;
+
+  // Draft transitions and reruns can share the same head SHA.
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    ...context.repo, workflow_id: run.workflow_id, event: 'pull_request',
+    branch: run.head_branch, head_sha: head, per_page: 1,
+  });
+  const [latest] = data.workflow_runs;
+  return latest?.id === run.id && latest.run_attempt === run.run_attempt &&
+    latest.status === 'completed' && latest.conclusion === run.conclusion;
 }
 
 function isSiteChange(filename) {
@@ -28,8 +41,8 @@ async function prepare({ github, context, core }) {
   }
 
   const pr = await getPullRequest(github, context, number);
-  if (!isCurrentAndReady(pr, repoId, head)) {
-    core.info('The PR is no longer ready for review at the checked commit.');
+  if (!await isCurrentAndReady(github, context, pr, head)) {
+    core.info('The PR or CI attempt is no longer current and ready.');
     return;
   }
 
@@ -44,17 +57,17 @@ async function prepare({ github, context, core }) {
   core.setOutput('needed', needed);
 }
 
-async function confirmCurrent({ github, context }) {
-  const pr = await getPullRequest(github, context, Number(process.env.PR_NUMBER));
-  if (!isCurrentAndReady(pr, context.payload.repository.id, process.env.PR_HEAD)) {
-    throw new Error('The PR is no longer ready for review at the checked commit.');
+async function confirmCurrent({ github, context, env = process.env }) {
+  const pr = await getPullRequest(github, context, Number(env.PR_NUMBER));
+  if (!await isCurrentAndReady(github, context, pr, env.PR_HEAD)) {
+    throw new Error('The PR or CI attempt is no longer current and ready.');
   }
 }
 
-async function report({ github, context }) {
-  const { PR_HEAD, PR_NUMBER, PREVIEW_NEEDED, PREVIEW_RESULT } = process.env;
+async function report({ github, context, env = process.env }) {
+  const { PR_HEAD, PR_NUMBER, PREVIEW_NEEDED, PREVIEW_RESULT } = env;
   const pr = await getPullRequest(github, context, Number(PR_NUMBER));
-  if (!isCurrentAndReady(pr, context.payload.repository.id, PR_HEAD)) return;
+  if (!await isCurrentAndReady(github, context, pr, PR_HEAD)) return;
 
   let state = 'failure';
   let description = 'Preview deployment or live check failed.';
@@ -63,7 +76,7 @@ async function report({ github, context }) {
   } else if (PREVIEW_NEEDED === 'false') {
     state = 'success';
     description = 'Documentation changes do not need a preview.';
-  } else if (PREVIEW_RESULT === 'success') {
+  } else if (PREVIEW_NEEDED === 'true' && PREVIEW_RESULT === 'success') {
     state = 'success';
     description = 'Private preview deployed and verified.';
   }

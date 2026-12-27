@@ -1,7 +1,7 @@
 'use strict';
 
 const { appendFileSync, readFileSync } = require('node:fs');
-const { workerSettings } = require('./site-settings.cjs');
+const { hostname, workerSettings } = require('./site-settings.cjs');
 const verifySite = require('./verify-site.cjs');
 
 function previewUrl(value) {
@@ -13,24 +13,24 @@ function previewUrl(value) {
   return url;
 }
 
-async function verifyAccess(url) {
+async function verifyAccess(url, accessDomain, fetchImpl = fetch) {
   for (const path of ['/', '/resume/main.pdf']) {
-    const response = await fetch(new URL(path, url), {
+    const response = await fetchImpl(new URL(path, url), {
+      headers: { Accept: 'text/html' },
       redirect: 'manual', signal: AbortSignal.timeout(15_000),
     });
     await response.body?.cancel();
     const location = response.headers.get('location');
     const login = location && new URL(location, url);
-    const accessLogin = login && login.protocol === 'https:' &&
-      login.pathname.startsWith('/cdn-cgi/access/login');
-    if (!(response.status === 403 && !response.headers.has('cf-mitigated')) &&
-        !(response.status >= 300 && response.status < 400 && accessLogin)) {
-      throw new Error(`Anonymous access to ${url.origin}${path} returned HTTP ${response.status}. Expected Cloudflare Access to block it.`);
+    if (response.status !== 302 || response.headers.has('cf-mitigated') ||
+        login?.origin !== `https://${accessDomain}` || login.username || login.password ||
+        login.pathname !== `/cdn-cgi/access/login/${url.hostname}`) {
+      throw new Error(`Anonymous access to ${url.origin}${path} did not redirect to the expected Access login (HTTP ${response.status}).`);
     }
   }
 }
 
-function authenticate(origin, clientId, clientSecret) {
+function authenticate(origin, clientId, clientSecret, fetchImpl = fetch) {
   return async (request, options) => {
     const headers = {
       'CF-Access-Client-Id': clientId,
@@ -41,7 +41,7 @@ function authenticate(origin, clientId, clientSecret) {
       if (url.origin !== origin) {
         throw new Error('Preview redirected to a different origin.');
       }
-      const response = await fetch(url, { ...options, headers, redirect: 'manual' });
+      const response = await fetchImpl(url, { ...options, headers, redirect: 'manual' });
       const location = response.headers.get('location');
       if (!location || response.status < 300 || response.status >= 400) return response;
       await response.body?.cancel();
@@ -59,6 +59,7 @@ async function main() {
   }
   if (!/^[1-9][0-9]*$/.test(PR_NUMBER)) throw new Error('Missing or invalid PR number.');
   const { workersDevHost, previewDomain } = workerSettings();
+  const accessDomain = hostname(process.env.CLOUDFLARE_ACCESS_DOMAIN, 'CLOUDFLARE_ACCESS_DOMAIN');
   const result = JSON.parse(readFileSync(`${RUNNER_TEMP}/wrangler-preview.json`, 'utf8'));
   const preview = previewUrl(result.preview?.urls?.[0]);
   const deployment = previewUrl(result.deployment?.urls?.[0]);
@@ -71,18 +72,20 @@ async function main() {
   }
 
   for (const url of [deployment, preview]) {
+    await verifyAccess(url, accessDomain);
     await verifySite({
       url: url.href,
       directory: 'public',
       fetchImpl: authenticate(url.origin, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET),
     });
-    await verifyAccess(url);
   }
   appendFileSync(GITHUB_OUTPUT, `url=${preview.href}\n`);
   appendFileSync(GITHUB_STEP_SUMMARY, `[Open the private PR preview](${preview.href})\n`);
 }
 
-main().catch(error => {
+module.exports = { verifyAccess, authenticate };
+
+if (require.main === module) main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

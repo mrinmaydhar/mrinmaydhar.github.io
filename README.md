@@ -52,7 +52,7 @@ or path.
    and reviews are in place.
 
 For a ready pull request from a repository branch, **Dev Preview** creates a
-private preview after **CI Gate** passes. Open the **Private PR Preview**
+private preview on a separate Worker after **CI Gate** passes. Open the **Private PR Preview**
 status details to find the link. New commits update the preview. **Clean Up PR
 Preview** removes it when the pull request closes or merges.
 
@@ -100,7 +100,8 @@ The public monitor checks HTTPS, the PDF, and the `www` redirect daily at
 03:17 UTC when production is enabled. Enable GitHub Actions failure
 notifications to receive alerts.
 
-[Renovate](.github/renovate.json) merges dependency updates, including major
-updates, after the release is at least seven days old and both required
-checks pass on an up-to-date branch. Merges occur on Renovate runs. Use the
-**Dependency Dashboard** issue to see pending updates.
+[Renovate](.github/renovate.json) waits for releases to be at least seven
+days old before proposing updates. It requests GitHub auto-merge for patch,
+minor, and major updates. GitHub can merge an up-to-date branch as soon as
+the required checks and rules pass. See the **Dependency Dashboard** issue
+for pending updates.

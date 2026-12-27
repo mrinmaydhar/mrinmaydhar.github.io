@@ -13,7 +13,7 @@ Set these repository variables and production environment values in GitHub.
 | Repository variable | `SITE_DOMAIN` | Public hostname without `https://` or `www`, such as `mrinmaydhar.com` |
 | Repository variable | `CLOUDFLARE_WORKER_NAME` | Worker name, such as `mrinmaydhar-site` |
 | Repository variable | `CLOUDFLARE_WORKERS_DEV_SUBDOMAIN` | Account subdomain label, such as `mrinmaydhar` |
-| Repository variable, optional | `CLOUDFLARE_PREVIEW_DOMAIN` | Separate preview hostname, such as `preview.example.com`. Leave unset for `workers.dev` previews. |
+| Repository variable, optional | `CLOUDFLARE_PREVIEW_DOMAIN` | Legacy preview hostname on the production Worker. Leave unset for a new installation. |
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | `true` when production is active |
 | Repository variable, optional | `RESUME_PDF_FILENAME` | Download filename. The default is `Resume.pdf`. See the [README](../README.md#build-and-checks) for naming rules. |
 | Environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
@@ -64,19 +64,31 @@ pull request from a repository branch.
 
 ### Preview setup
 
-In the `dev` environment, add `CLOUDFLARE_ACCOUNT_ID` as an environment
-variable. Add these environment secrets.
+Create a separate Worker for previews. Leave its public base address off
+and give it no production routes or bindings. Add the following variables
+to the `dev` GitHub environment.
 
 | Name | Value |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare account API token with Editor access to the selected Worker only |
+| `CLOUDFLARE_ACCOUNT_ID` | Account that owns the preview Worker |
+| `CLOUDFLARE_DEV_WORKER_NAME` | Name of the dedicated preview Worker, such as `mrinmaydhar-site-dev` |
+| `CLOUDFLARE_ACCESS_DOMAIN` | Access team hostname, such as `example.cloudflareaccess.com` |
+| `CLOUDFLARE_DEV_PREVIEW_DOMAIN` | Optional custom preview hostname. Leave unset for `workers.dev`. |
+
+Use these secrets in `dev` only.
+
+| Name | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Individual Workers Editor on the preview Worker only, with no zone grants |
 | `CF_ACCESS_CLIENT_ID` | Client ID of the Access service token for GitHub preview checks |
 | `CF_ACCESS_CLIENT_SECRET` | Client secret of the same Access service token |
 
 In Cloudflare Access, allow Cloudflare account members and add a Service Auth
-policy for the token to the app for this Worker's preview URLs. Set up Access
-before enabling preview URLs. After a pilot pull request passes the live and
-Access checks, require **Private PR Preview** in the `main` ruleset.
+policy for the token. Protect the dev Worker and its preview URLs before
+enabling previews. On both preview addresses, the workflow checks the
+anonymous login redirect to the expected team and compares authenticated
+responses with the build. Require **Private PR Preview** in the `main`
+ruleset after the first successful private preview.
 
 In GitHub Actions policies, allow `pull_request_target` and
 `workflow_dispatch` for
@@ -85,11 +97,9 @@ allowed actors to repository maintainers and the Renovate app. The workflow
 uses code from `main` and verifies that the pull request is closed before
 deleting its preview.
 
-For a custom preview hostname, set `CLOUDFLARE_PREVIEW_DOMAIN` and configure
-matching TLS and Access in Cloudflare. The deploy workflow adds the hostname
-for preview traffic. Changing domain connections can require `Workers Routes
-Write` for the affected zone. The `workers.dev` production address stays
-available for the live check.
+If you configure a custom preview hostname, attach it to the dev Worker
+and configure TLS and Access separately. Keep zone management out of CI.
+The production workflow checks its own `workers.dev` address.
 
 ## Use a fork for a different site
 
