@@ -54,26 +54,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check for changes outside documentation
+      - name: Check whether to build the site
         id: changes
         env:
-          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          required=true
-          if [ "$EVENT_NAME" = pull_request ]; then
-            if git diff --quiet --no-renames "${BASE_SHA:?Missing PR base SHA}...${HEAD_SHA:?Missing PR head SHA}" -- \
-              . ':(exclude)README.md' ':(exclude)docs/**'; then
-              required=false
-            else
-              status=$?
-              if [ "$status" -ne 1 ]; then
-                exit "$status"
-              fi
-            fi
-          fi
-          echo "required=$required" >> "$GITHUB_OUTPUT"
+        run: node .github/scripts/changes.cjs
 
   hooks:
     name: ${{ github.event_name == 'push' && 'Warm shared tool cache' || 'Lint, security, and tests' }}
@@ -176,7 +162,7 @@ jobs:
             exit 1
           fi
           if [ "$BUILD_REQUIRED" = false ] && [ "$BUILD_RESULT" = skipped ]; then
-            echo "Documentation-only changes do not need a site build."
+            echo "Only files outside the site changed. No build needed."
           elif [ "$BUILD_REQUIRED" != true ] || [ "$BUILD_RESULT" != success ]; then
             echo "::error::The required site build did not succeed."
             exit 1

@@ -1,5 +1,7 @@
 'use strict';
 
+const { inspect } = require('./changes.cjs');
+
 async function getPullRequest(github, context, number) {
   const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
   return data;
@@ -23,11 +25,7 @@ async function isCurrentAndReady(github, context, pr, head) {
     latest.status === 'completed' && latest.conclusion === run.conclusion;
 }
 
-function isSiteChange(filename) {
-  return Boolean(filename) && filename !== 'README.md' && !filename.startsWith('docs/');
-}
-
-async function prepare({ github, context, core }) {
+async function prepare({ github, context, core, checkChanges = inspect }) {
   const run = context.payload.workflow_run;
   const repoId = context.payload.repository.id;
   const head = run.head_sha;
@@ -46,12 +44,8 @@ async function prepare({ github, context, core }) {
     return;
   }
 
-  const files = await github.paginate(github.rest.pulls.listFiles, {
-    ...context.repo, pull_number: number, per_page: 100,
-  });
-  // If the file list is incomplete, require a preview.
-  const needed = files.length !== pr.changed_files ||
-    files.some(file => isSiteChange(file.filename) || isSiteChange(file.previous_filename));
+  // Use main's policy and the verified commit IDs. Never run code from the PR.
+  const needed = checkChanges('pull_request', pr.base.sha, head);
   core.setOutput('number', number);
   core.setOutput('head', head);
   core.setOutput('needed', needed);
@@ -96,7 +90,7 @@ async function report({ github, context, env = process.env }) {
     description = 'CI Gate must pass before a preview can deploy.';
   } else if (PREVIEW_NEEDED === 'false') {
     state = 'success';
-    description = 'Documentation changes do not need a preview.';
+    description = 'Verified changes outside the site. No preview needed.';
   } else if (PREVIEW_NEEDED === 'true' && PREVIEW_RESULT === 'success' &&
       /^[0-9a-f]{64}$/.test(env.SITE_DIGEST)) {
     state = 'success';
