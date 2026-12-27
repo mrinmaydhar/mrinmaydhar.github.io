@@ -6,6 +6,7 @@ const { resumeFilename: checkFilename } = require('./site-settings.cjs');
 
 const ASSETS = [
   { url: '/favicon.ico', file: 'favicon.ico', type: 'image/' },
+  { url: '/site.css', file: 'site.css', type: 'text/css' },
   { url: '/resume/main.pdf', file: 'resume/main.pdf', type: 'application/pdf' },
 ];
 const PAGES = [
@@ -16,11 +17,32 @@ const PAGES = [
 
 function siteUrl(value) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || url.username || url.password ||
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
       url.pathname !== '/' || url.search || url.hash) {
     throw new Error('The site URL must be an HTTPS origin without credentials, a path, or a query.');
   }
   return url;
+}
+
+function verifyPage(check, headers, body, filename, nonces) {
+  const csp = (headers.get('content-security-policy') || '').split(';').map(rule => rule.trim());
+  const required = ["default-src 'none'", "script-src-attr 'none'", "connect-src 'self'", "base-uri 'none'",
+    "form-action 'none'", "frame-ancestors 'self'", "frame-src 'self'", "style-src 'self'"];
+  if (required.some(rule => !csp.includes(rule)) || headers.get('referrer-policy') !== 'no-referrer') {
+    throw new Error('Missing page security policy.');
+  }
+  const scripts = csp.find(rule => rule.startsWith('script-src '));
+  const nonce = scripts?.match(/'nonce-([A-Za-z0-9+/]{22}==)'/)?.[1];
+  const beacon = 'https://static.cloudflareinsights.com/beacon.min.js';
+  if (!nonce || scripts !== `script-src 'nonce-${nonce}' 'self' ${beacon} ${beacon}/` ||
+      !headers.get('cache-control')?.includes('no-store') || nonces.has(nonce)) {
+    throw new Error('Expected a fresh script nonce and a non-cacheable page.');
+  }
+  nonces.add(nonce);
+  const marker = check.url === '/' ? 'href="/resume"' : `<iframe src="${filename}"`;
+  if (!body.includes(marker) || !body.includes('href="/site.css"')) {
+    throw new Error('Expected the styled home page or resume viewer.');
+  }
 }
 
 module.exports = async function verifySite({
@@ -41,9 +63,10 @@ module.exports = async function verifySite({
     file: `resume/${resumeFilename}`,
     type: 'application/pdf',
   }];
-  const checks = directory
-    ? [...PAGES, ...assets, { url: '/__workers_missing_page_check__', status: 404 }]
-    : assets;
+  const checks = [...PAGES, ...assets];
+  const nonces = new Set();
+  if (directory) checks.push({ url: '/__workers_missing_page_check__', status: 404 });
+  let pdf;
 
   for (const check of checks) {
     const expected = directory && check.file
@@ -73,11 +96,17 @@ module.exports = async function verifySite({
           if (response.headers.get('x-site-platform') !== 'cloudflare-workers') {
             throw new Error('The response does not identify the Workers static site.');
           }
+          if (response.headers.get('x-content-type-options') !== 'nosniff') {
+            throw new Error('Missing MIME sniffing protection.');
+          }
           const body = Buffer.from(await response.arrayBuffer());
           if (!body.length) throw new Error('The response body is empty.');
           if (expected && !body.equals(expected)) throw new Error('The response differs from the build artifact.');
-          if (check.type === 'application/pdf' && body.subarray(0, 5).toString() !== '%PDF-') {
-            throw new Error('The resume response is not a PDF.');
+          if (check.type === 'text/html') verifyPage(check, response.headers, body, resumeFilename, nonces);
+          if (check.type === 'application/pdf') {
+            if (body.subarray(0, 5).toString() !== '%PDF-') throw new Error('The resume response is not a PDF.');
+            if (pdf && !pdf.equals(body)) throw new Error('The live resume aliases differ.');
+            pdf = body;
           }
         } else {
           await response.body?.cancel();

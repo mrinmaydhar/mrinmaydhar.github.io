@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "personal-site",
+  "main": "site-worker.mjs",
   "compatibility_date": "2026-12-04",
   "workers_dev": false,
   "preview_urls": false,
@@ -20,6 +21,8 @@
   },
   "assets": {
     "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/resume/"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   }

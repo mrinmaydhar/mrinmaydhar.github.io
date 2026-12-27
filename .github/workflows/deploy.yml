@@ -10,6 +10,7 @@ on:
       - 'package-lock.json'
       - '.node-version'
       - 'wrangler.json'
+      - 'site-worker.mjs'
       - '.github/scripts/check-release.cjs'
       - '.github/scripts/compile-resume.sh'
       - '.github/scripts/prepare-deployment.cjs'
@@ -81,6 +82,8 @@ jobs:
 
       - name: Check the release commit before accessing production
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SITE_DIGEST: ${{ needs.build.outputs.digest }}
         with:
           script: await require('./.github/scripts/check-release.cjs')({ github, context, core })
 

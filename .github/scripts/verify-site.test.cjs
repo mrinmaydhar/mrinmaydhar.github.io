@@ -4,13 +4,16 @@ const assert = require('node:assert/strict');
 const { mkdtemp, mkdir, writeFile, rm } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 const { test } = require('node:test');
 const verifySite = require('./verify-site.cjs');
 
 const url = 'https://example.com';
+const css = '<link rel="stylesheet" href="/site.css">';
 const files = {
-  '/': '<html>Home</html>',
-  '/resume/': '<iframe src="Mrinmay_Dhar_Resume.pdf"></iframe>',
+  '/': css + '<a href="/resume">Resume</a>',
+  '/resume/': css + '<iframe src="Mrinmay_Dhar_Resume.pdf"></iframe>',
+  '/site.css': '.home {}',
   '/resume/main.pdf': '%PDF-1.7\nresume',
   '/resume/Mrinmay_Dhar_Resume.pdf': '%PDF-1.7\nresume',
   '/favicon.ico': 'favicon',
@@ -25,8 +28,17 @@ function response(requestUrl, overrides = {}) {
     url: finalUrl.href,
     headers: new Headers({
       'content-type': finalUrl.pathname.endsWith('.pdf') ? 'application/pdf' :
+        finalUrl.pathname.endsWith('.css') ? 'text/css' :
         finalUrl.pathname.endsWith('.ico') ? 'image/x-icon' : 'text/html',
       'x-site-platform': 'cloudflare-workers',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': [
+        "default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
+        "frame-src 'self'", "style-src 'self'", "script-src-attr 'none'", "connect-src 'self'",
+        `script-src 'nonce-${randomBytes(16).toString('base64')}' 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/`,
+      ].join('; '),
+      'cache-control': 'private, no-store',
+      'referrer-policy': 'no-referrer',
     }),
     arrayBuffer: async () => Buffer.from(body || 'Not found'),
     ...overrides,
@@ -48,6 +60,9 @@ test('the configured PDF filename is checked and invalid filenames fail before n
     resumeFilename: 'Custom_Resume.pdf',
     fetchImpl: async request => {
       requests.push(request.pathname);
+      if (request.pathname.startsWith('/resume') && !request.pathname.endsWith('.pdf')) {
+        return response(request, { arrayBuffer: async () => Buffer.from(css + '<iframe src="Custom_Resume.pdf">') });
+      }
       return response(request, request.pathname === '/resume/Custom_Resume.pdf'
         ? { status: 200, arrayBuffer: async () => Buffer.from('%PDF-1.7\nresume') }
         : {});
@@ -62,7 +77,7 @@ test('the configured PDF filename is checked and invalid filenames fail before n
   }
 });
 
-test('public checks verify assets and a query-preserving canonical redirect without requesting HTML', async () => {
+test('public checks include the home page, viewer, CSS, PDFs and query-preserving redirects', async () => {
   const requests = [];
   await verifySite(options({
     url: 'https://www.example.com',
@@ -74,7 +89,8 @@ test('public checks verify assets and a query-preserving canonical redirect with
       return response(redirected);
     },
   }));
-  assert.deepEqual(requests.map(request => request.pathname), ['/favicon.ico', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
+  assert.deepEqual(requests.map(request => request.pathname), ['/', '/resume', '/resume/',
+    '/favicon.ico', '/site.css', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
   assert.ok(requests.every(request => request.searchParams.has('site-check')));
 });
 
@@ -95,7 +111,8 @@ test('artifact checks verify HTML bytes, both resume URL forms, PDF, favicon, an
       return response(request);
     },
   }));
-  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf', '/__workers_missing_page_check__']);
+  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/site.css',
+    '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf', '/__workers_missing_page_check__']);
 
   await assert.rejects(verifySite(options({
     directory,
@@ -121,8 +138,8 @@ test('HTTP errors, bot challenges, wrong hosting, wrong content, and wrong redir
     ['HTTP error', { status: 526 }, /HTTP 526/],
     ['challenge', { headers: new Headers({ 'cf-mitigated': 'challenge' }) }, /challenged/],
     ['wrong host', { url: 'https://other.example/favicon.ico' }, /Unexpected final URL/],
-    ['wrong platform', { headers: new Headers({ 'content-type': 'image/x-icon' }) }, /Workers static site/],
-    ['wrong type', { headers: new Headers({ 'content-type': 'text/html' }) }, /content type/],
+    ['wrong platform', { headers: new Headers({ 'content-type': 'text/html' }) }, /Workers static site/],
+    ['wrong type', { headers: new Headers({ 'content-type': 'text/plain' }) }, /content type/],
     ['empty body', { arrayBuffer: async () => Buffer.alloc(0) }, /body is empty/],
   ];
   for (const [name, overrides, expected] of cases) {
@@ -156,16 +173,42 @@ test('a transient network failure is logged and retried with a delay', async () 
       return response(request);
     },
   }));
-  assert.equal(calls, 4);
+  assert.equal(calls, 8);
   assert.deepEqual(delays, [5_000]);
   assert.match(logs[0], /attempt 1\/2: Network unavailable/);
 });
 
 test('insecure URLs and URLs with credentials or paths fail before network access', async () => {
-  for (const invalid of ['http://example.com', 'https://user:pass@example.com', 'https://example.com/path']) {
+  for (const invalid of ['http://example.com', 'https://user:pass@example.com', 'https://example.com/path', 'https://example.com:8443']) {
     await assert.rejects(verifySite(options({
       url: invalid,
       fetchImpl: async () => assert.fail('Unexpected network request'),
     })), /must be an HTTPS origin/);
+  }
+});
+
+test('healthy assets cannot hide a broken page, missing policy or stale download', async t => {
+  for (const [name, change, error] of [
+    ['unrelated HTML', r => { r.arrayBuffer = async () => Buffer.from('<html>Wrong site</html>'); }, /styled home/],
+    ['lost CSP', r => r.headers.delete('content-security-policy'), /page security/],
+    ['cacheable nonce', r => r.headers.set('cache-control', 'public'), /fresh script nonce/],
+    ['repeated nonce', r => {
+      const key = 'content-security-policy';
+      r.headers.set(key, r.headers.get(key).replace(/'nonce-[^']+'/, "'nonce-AAAAAAAAAAAAAAAAAAAAAA=='"));
+    }, /fresh script nonce/],
+    ['lost nosniff', r => r.headers.delete('x-content-type-options'), /sniffing/],
+    ['stale alias', r => {
+      if (r.url.includes('Mrinmay_Dhar_Resume.pdf')) r.arrayBuffer = async () => Buffer.from('%PDF-stale');
+    }, /aliases differ/],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(verifySite(options({
+        fetchImpl: async request => {
+          const result = response(request);
+          change(result);
+          return result;
+        },
+      })), error);
+    });
   }
 });

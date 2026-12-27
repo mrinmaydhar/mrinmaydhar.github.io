@@ -30,6 +30,19 @@ variables. It enables the production `workers.dev` address for the live file
 check. `SITE_DOMAIN` also supplies the canonical origin in the built HTML
 metadata. [wrangler.json](../wrangler.json) is the local build configuration.
 
+The [Worker](../site-worker.mjs) runs first on `/` and `/resume/` to set a
+fresh Content Security Policy nonce. Cloudflare uses it for the injected
+[bot check](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/).
+The policy also permits the Cloudflare Web Analytics beacon. Keep these
+HTML responses out of caches. Check for browser policy errors on the
+public domain because local previews do not receive the same scripts.
+
+Existing PDFs, images and CSS use static serving. Missing paths can also
+invoke the Worker. Script requests share the account's
+[Free plan limit](https://developers.cloudflare.com/workers/platform/limits/).
+Above that limit HTML requests can return HTTP 429. Do not enable
+Worker-first routing for every path.
+
 ### Manual deployment
 
 Run **CodeQL** on `main` first if the latest commit has no full scan, the
@@ -48,6 +61,13 @@ both full CodeQL analyses for the exact commit, with rules executed and
 no reported findings or errors. A newer deployment run supersedes an old
 one. If a scan was incomplete, rerun both categories before retrying the
 latest release.
+
+An automatic release also requires a merge commit. The production build
+must have the same SHA-256 digest as the site verified on the PR head.
+The preview workflow must have run from the first parent of the merge.
+If the digests differ, compare the rendered pages, PDF, and repository
+variables before retrying. A confirmed manual deployment can apply changed
+settings without a PR preview. It still requires full CodeQL results.
 
 ## Private pull request previews
 
@@ -89,6 +109,13 @@ enabling previews. On both preview addresses, the workflow checks the
 anonymous login redirect to the expected team and compares authenticated
 responses with the build. Require **Private PR Preview** in the `main`
 ruleset after the first successful private preview.
+
+The trusted workflow on `main` accepts a single `static-site.json` file
+from the current CI attempt. It checks the artifact ID, origin, size,
+digest, paths and data before using the dev token. Rerun the **entire CI
+Gate** if the artifact expired or came from an older attempt. If you
+change the set of published files, ensure the reader on `main` can accept
+the new format before removing the old format from the build.
 
 In GitHub Actions policies, allow `pull_request_target` and
 `workflow_dispatch` for
