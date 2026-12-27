@@ -41,5 +41,5 @@ repos:
         name: Test site verification
         entry: node --test .github/scripts/*.test.cjs
         language: system
-        files: ^(\.github/(scripts/|workflows/)|\.pre-commit-config\.yaml$|\.node-version$)
+        files: ^(\.github/(scripts/|workflows/)|\.pre-commit-config\.yaml$|\.node-version$|site-worker\.mjs$|wrangler\.json$|web/_headers$)
         pass_filenames: false

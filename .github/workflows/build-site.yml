@@ -61,17 +61,6 @@ jobs:
           ./node_modules/.bin/wrangler deploy --dry-run
           node .github/scripts/verify-build.cjs
 
-      # Remove this compatibility upload after main can read the new bundle.
-      - name: Supply the current main preview workflow
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: static-site
-          path: './public'
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
       - name: Upload the static site as one file
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -14,6 +14,7 @@ and deploys it to Cloudflare Workers.
 | [resume/index.html](resume/index.html) | PDF viewer |
 | [.github/scripts/](.github/scripts/) | Build, deployment, and verification scripts |
 | [.github/workflows/](.github/workflows/) | CI, previews, deployment, and monitoring |
+| [site-worker.mjs](site-worker.mjs) | Per-response script policy for the home page and résumé viewer |
 | [wrangler.json](wrangler.json) | Local Cloudflare Workers configuration |
 
 ## Run locally
@@ -86,7 +87,8 @@ GitHub Actions and JavaScript/TypeScript on pull requests, pushes to `main`,
 and a weekly schedule. The main ruleset requires CodeQL results and blocks
 new security alerts at every severity and other alerts at error level.
 
-For local checks, install Python 3, Go, Node.js LTS, and ShellCheck. Then run
+For local checks, install Python 3, Go, the configured Node.js version,
+and ShellCheck. Then run
 
 ```sh
 python -m pip install -r .github/ci-requirements.txt
@@ -100,9 +102,10 @@ git diff --check
 See the [deployment guide](docs/deployment.md) for production settings,
 private preview setup, manual deployment, and setup for a fork.
 
-The public monitor checks HTTPS, the PDF, and the `www` redirect daily at
-03:17 UTC when production is enabled. Enable GitHub Actions failure
-notifications to receive alerts.
+The public monitor checks the home page, viewer, security headers,
+stylesheet, favicon, both PDF addresses, and the `www` redirect. It is
+scheduled daily at 03:17 UTC when production is enabled. Enable GitHub
+Actions failure notifications to receive alerts.
 
 [Renovate](.github/renovate.json) waits for releases to be at least seven
 days old before proposing updates. It requests GitHub auto-merge for patch,
