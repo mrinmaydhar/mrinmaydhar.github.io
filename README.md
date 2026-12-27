@@ -55,45 +55,70 @@ or path.
 5. Merge with a merge commit. Use GitHub auto-merge when the required checks
    and reviews are in place.
 
-For a ready pull request from a repository branch, **Dev Preview** creates a
-private preview on a separate Worker after **CI Gate** passes. Open the **Private PR Preview**
-status details to find the link. New commits update the preview. **Clean Up PR
-Preview** removes it when the pull request closes or merges.
+For a site change from a repository branch, **Dev Preview** creates a
+private preview on a separate Worker after **CI Gate** passes. Open the
+**Private PR Preview** status details to find the link. New commits update
+the preview. **Clean Up PR Preview** removes it when the pull request closes
+or merges.
 
-Changes to `README.md` or `docs/` alone skip the site build and deployment.
-Site and deployment changes to `main` trigger **Deploy Site** when production
-is enabled.
+## Which jobs run?
+
+| Event | Work |
+|---|---|
+| Draft pull request | The workflows can appear as skipped. Mark the PR ready to start checks. |
+| Ready pull request | Review dependencies, run the shared checks, scan commit history for secrets and run both CodeQL analyses. Build and preview site changes. |
+| Merge to `main` | Check the full diff. Run both CodeQL analyses unless only Markdown documentation changed. Warm the tool cache only when its setup changes. |
+| Production change on `main` | **Deploy Site** rebuilds and verifies the release before publication when production is enabled. |
+| Weekly or manual CodeQL run | Scan the full branch. This cannot trigger deployment. |
+
+The [change check](.github/scripts/changes.cjs) compares both sides of
+the diff. Only regular, non-executable `README.md` and Markdown files under
+`docs/` qualify for the main scan exemption. A script under `docs/` or a
+rename from a source file still gets checked.
+
+The site build and preview also skip a short list of unrelated inputs,
+such as the Renovate policy and the CodeQL workflow. The required preview
+status records the exemption. Unknown files and incomplete diffs keep
+the checks. The [production paths](.github/workflows/deploy.yml) select
+changes that can affect the published site or its deployment.
 
 ## Build and checks
 
 The build reuses the cached résumé PDF for website and viewer changes.
 LaTeX runs when the résumé source or compiler script changes, or when the
 cache is missing. CI uses a digest-pinned TeX Live container without network
-access or a Docker socket. The viewer uses the `RESUME_PDF_FILENAME` repository variable
-for the download name. The default is `Resume.pdf`. Use letters, numbers,
+access or a Docker socket.
+
+The viewer uses the `RESUME_PDF_FILENAME` repository variable for the
+download name. The default is `Resume.pdf`. Use letters, numbers,
 underscores, or hyphens (up to 120 characters) and a lowercase `.pdf`
 extension. The name `main.pdf` is reserved regardless of case. The old
 `main.pdf` URL remains available.
 After changing the variable, manually deploy the site. Monitoring may fail
 until deployment finishes.
 
-**CI Gate** checks dependency changes on ready pull requests. It blocks new
-known vulnerabilities in all scopes, including development tools such as
-Wrangler. It also runs lint and security checks and scans commit history for
-secrets. A push that changes the hook setup only warms the shared tool cache.
-Changes to scripts and selected workflows also run the site script tests.
-Site builds validate the files with a local Workers server. **CodeQL** scans
-GitHub Actions and JavaScript/TypeScript on pull requests, pushes to `main`,
-and a weekly schedule. The main ruleset requires CodeQL results and blocks
-new security alerts at every severity and other alerts at error level.
+**Dependency Review** blocks new known vulnerabilities in all scopes,
+including development tools such as Wrangler. **CI Gate** runs the checks
+in [.pre-commit-config.yaml](.pre-commit-config.yaml). Site builds also
+verify pages, headers and assets on a local Workers server.
 
-For local checks, install Python 3, Go, the configured Node.js version,
-and ShellCheck. Then run
+**CodeQL** checks GitHub Actions and JavaScript/TypeScript. The `main`
+ruleset blocks new security alerts at every severity and other alerts at
+error level. PRs report changes relative to the base. A production release
+requires full results for its own commit. Weekly scans can detect issues
+when CodeQL adds queries, even if the site and its dependencies stay the same.
+
+For local checks, use the Python version in [CI Gate](.github/workflows/checks.yml)
+and the Node.js version in [.node-version](.node-version). Install Go and
+ShellCheck. From the repository root, run
 
 ```sh
-python -m pip install -r .github/ci-requirements.txt
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --require-hashes --only-binary=:all: -r .github/ci-requirements.txt
 pre-commit install --install-hooks
 pre-commit run --all-files
+pre-commit run gitleaks-history --hook-stage manual --all-files
 git diff --check
 ```
 
@@ -106,12 +131,17 @@ The public monitor checks the home page, viewer and security headers
 on the production Worker. It checks the stylesheet, favicon, both PDF
 addresses and the `www` redirect on the public domains. Cloudflare can
 challenge automated HTML requests on those domains. Check the public
-pages in a browser after deployment. The monitor is scheduled daily at
-03:17 UTC when production is enabled. Enable GitHub Actions failure
-notifications to receive alerts.
+pages in a browser after deployment.
+
+The monitor also checks the latest full CodeQL report for each language on
+`main`. A missing report, a report over eight days old, an incomplete scan
+or a finding fails the check. The monitor is scheduled daily at 03:17 UTC
+when production is enabled. Enable GitHub Actions failure notifications to
+receive alerts.
 
 [Renovate](.github/renovate.json) waits for releases to be at least seven
 days old before proposing updates. It requests GitHub auto-merge for patch,
 minor, and major updates. GitHub can merge an up-to-date branch as soon as
-the required checks and rules pass. See the **Dependency Dashboard** issue
-for pending updates.
+the required checks and rules pass. Renovate groups eligible minor and
+patch updates to the CI Python packages. See the **Dependency Dashboard**
+issue for pending updates.
