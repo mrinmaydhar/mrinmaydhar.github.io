@@ -2,7 +2,7 @@
 
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
-const { resumeFilename: checkFilename } = require('./site-settings.cjs');
+const { hostname, resumeFilename: checkFilename } = require('./site-settings.cjs');
 
 const ASSETS = [
   { url: '/favicon.ico', file: 'favicon.ico', type: 'image/' },
@@ -49,6 +49,7 @@ module.exports = async function verifySite({
   url,
   canonicalUrl = url,
   directory,
+  assetsOnly = false,
   resumeFilename = process.env.RESUME_PDF_FILENAME,
   fetchImpl = globalThis.fetch,
   sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
@@ -63,7 +64,8 @@ module.exports = async function verifySite({
     file: `resume/${resumeFilename}`,
     type: 'application/pdf',
   }];
-  const checks = [...PAGES, ...assets];
+  if (directory && assetsOnly) throw new Error('Build comparisons require the complete site.');
+  const checks = assetsOnly ? assets : [...PAGES, ...assets];
   const nonces = new Set();
   if (directory) checks.push({ url: '/__workers_missing_page_check__', status: 404 });
   let pdf;
@@ -123,13 +125,23 @@ module.exports = async function verifySite({
   }
 };
 
-if (require.main === module) {
-  module.exports({
+async function main() {
+  if (process.argv[2] === 'public-assets') {
+    // Bot Fight Mode challenges HTML from hosted runners. Always test pages on the Worker.
+    const domain = hostname(process.env.SITE_DOMAIN, 'SITE_DOMAIN');
+    for (const host of [domain, `www.${domain}`]) {
+      await module.exports({ url: `https://${host}`, canonicalUrl: `https://${domain}`, assetsOnly: true });
+    }
+    return;
+  }
+  await module.exports({
     url: process.env.SITE_URL,
     canonicalUrl: process.env.CANONICAL_URL || process.env.SITE_URL,
     directory: process.env.SITE_DIRECTORY,
-  }).catch(error => {
-    console.error(error.message);
-    process.exitCode = 1;
   });
 }
+
+if (require.main === module) main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

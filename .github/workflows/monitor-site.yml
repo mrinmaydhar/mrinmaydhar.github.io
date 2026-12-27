@@ -33,10 +33,12 @@ jobs:
           node-version-file: '.node-version'
           package-manager-cache: false
 
-      - name: Check HTTPS and canonical redirect
+      - name: Verify the home page, viewer, headers and assets on the production Worker
+        env:
+          SITE_URL: https://${{ vars.CLOUDFLARE_WORKER_NAME }}.${{ vars.CLOUDFLARE_WORKERS_DEV_SUBDOMAIN }}.workers.dev
+        run: node .github/scripts/verify-site.cjs
+
+      - name: Verify public assets and the canonical redirect
         env:
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
-        run: |
-          SITE_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs
-          SITE_URL="https://www.$SITE_DOMAIN" \
-            CANONICAL_URL="https://$SITE_DOMAIN" node .github/scripts/verify-site.cjs
+        run: node .github/scripts/verify-site.cjs public-assets
