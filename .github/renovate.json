@@ -13,6 +13,14 @@
   "automergeType": "pr",
   "platformAutomerge": true,
   "rebaseWhen": "behind-base-branch",
+  "packageRules": [
+    {
+      "matchManagers": ["pip_requirements"],
+      "matchFileNames": [".github/ci-requirements.txt"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "CI Python packages"
+    }
+  ],
   "vulnerabilityAlerts": {
     "automerge": true,
     "minimumReleaseAge": "7 days"
