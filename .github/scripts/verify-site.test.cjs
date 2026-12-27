@@ -94,6 +94,23 @@ test('public checks include the home page, viewer, CSS, PDFs and query-preservin
   assert.ok(requests.every(request => request.searchParams.has('site-check')));
 });
 
+test('custom-domain checks require real assets even when HTML is checked separately', async () => {
+  const seen = [];
+  await verifySite(options({
+    assetsOnly: true,
+    fetchImpl: async request => {
+      seen.push(request.pathname);
+      return response(request);
+    },
+  }));
+  assert.deepEqual(seen, ['/favicon.ico', '/site.css', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
+  await assert.rejects(verifySite(options({ assetsOnly: true, directory: 'public' })), /complete site/);
+  await assert.rejects(verifySite(options({
+    assetsOnly: true,
+    fetchImpl: async request => response(request, { headers: new Headers({ 'cf-mitigated': 'challenge' }) }),
+  })), /challenged/);
+});
+
 test('artifact checks verify HTML bytes, both resume URL forms, PDF, favicon, and a real 404', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'site-verification-'));
   t.after(() => rm(directory, { recursive: true }));

@@ -102,10 +102,13 @@ git diff --check
 See the [deployment guide](docs/deployment.md) for production settings,
 private preview setup, manual deployment, and setup for a fork.
 
-The public monitor checks the home page, viewer, security headers,
-stylesheet, favicon, both PDF addresses, and the `www` redirect. It is
-scheduled daily at 03:17 UTC when production is enabled. Enable GitHub
-Actions failure notifications to receive alerts.
+The public monitor checks the home page, viewer and security headers
+on the production Worker. It checks the stylesheet, favicon, both PDF
+addresses and the `www` redirect on the public domains. Cloudflare can
+challenge automated HTML requests on those domains. Check the public
+pages in a browser after deployment. The monitor is scheduled daily at
+03:17 UTC when production is enabled. Enable GitHub Actions failure
+notifications to receive alerts.
 
 [Renovate](.github/renovate.json) waits for releases to be at least seven
 days old before proposing updates. It requests GitHub auto-merge for patch,
