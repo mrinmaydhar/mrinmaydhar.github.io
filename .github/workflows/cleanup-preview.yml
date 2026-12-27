@@ -44,16 +44,15 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Set up Node.js LTS
+      - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 'lts/*'
-          check-latest: true
+          node-version-file: '.node-version'
           package-manager-cache: false
 
       - name: Install Wrangler and prepare its configuration
         run: |
-          npm ci
+          npm ci --ignore-scripts --no-audit --no-fund
           node .github/scripts/prepare-deployment.cjs preview
 
       - name: Confirm the PR is closed
@@ -69,7 +68,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           output="$RUNNER_TEMP/preview-cleanup.txt"
-          if npx --no-install wrangler preview delete --config wrangler.deploy.json \
+          if ./node_modules/.bin/wrangler preview delete --config wrangler.deploy.json \
               --name "pr-$PR_NUMBER" --skip-confirmation > "$output" 2>&1; then
             echo "Deleted preview pr-$PR_NUMBER."
           elif grep -Fq -- '[code: 10025]' "$output"; then

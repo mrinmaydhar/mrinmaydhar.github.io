@@ -18,11 +18,12 @@ and deploys it to Cloudflare Workers.
 
 ## Run locally
 
-Install Node.js LTS and a LaTeX distribution that includes `pdflatex` and the
+Use the Node.js version in [.node-version](.node-version) and a LaTeX
+distribution that includes `pdflatex` and the
 packages used in [main.tex](resume/main.tex). From the repository root, run
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 pdflatex -interaction=nonstopmode -halt-on-error -output-directory=resume resume/main.tex
 export RESUME_PDF_FILENAME=Resume.pdf
 node .github/scripts/prepare-site.cjs
@@ -62,8 +63,9 @@ is enabled.
 ## Build and checks
 
 The build reuses the cached résumé PDF for website and viewer changes.
-LaTeX runs when résumé inputs or the build workflow change, or when the cache
-is missing. The viewer uses the `RESUME_PDF_FILENAME` repository variable
+LaTeX runs when the résumé source or compiler script changes, or when the
+cache is missing. CI uses a digest-pinned TeX Live container without network
+access or a Docker socket. The viewer uses the `RESUME_PDF_FILENAME` repository variable
 for the download name. The default is `Resume.pdf`. Use letters, numbers,
 underscores, or hyphens and a lowercase `.pdf` extension. Do not use
 `main.pdf` as the value. The old `main.pdf` URL remains available.

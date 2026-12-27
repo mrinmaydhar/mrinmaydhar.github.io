@@ -32,13 +32,22 @@ metadata. [wrangler.json](../wrangler.json) is the local build configuration.
 
 ### Manual deployment
 
-Run **Deploy Site** from `main` and enter `DEPLOY_PRODUCTION` when prompted.
+Run **CodeQL** on `main` first if the latest commit has no full scan, the
+scan failed or it is more than eight days old. Then run **Deploy Site**
+from `main` and enter `DEPLOY_PRODUCTION` when prompted.
 Production must already be enabled. The workflow checks the deployed files,
 HTTPS, and the `www` redirect.
 
 To pause deployment and monitoring, set `WORKERS_PRODUCTION_ENABLED=false`.
 The published site remains available. Get approval before changing production
 activation or deployment settings.
+
+For automatic and manual releases, the build and CodeQL can run in
+parallel. Before the production job starts, a read-only check requires
+both full CodeQL analyses for the exact commit, with rules executed and
+no reported findings or errors. A newer deployment run supersedes an old
+one. If a scan was incomplete, rerun both categories before retrying the
+latest release.
 
 ## Private pull request previews
 

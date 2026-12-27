@@ -19,6 +19,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # Use the source commit date for a reproducible PDF.
           persist-credentials: false
 
       - name: Restore compiled resume
@@ -26,20 +27,16 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: resume/main.pdf
-          key: resume-${{ runner.os }}-${{ hashFiles('resume/**', '!resume/index.html', '!resume/main.pdf', '.github/workflows/build-site.yml') }}
+          key: resume-${{ runner.os }}-${{ hashFiles('resume/main.tex', '.github/scripts/compile-resume.sh') }}
 
       - name: Compile LaTeX resume
         if: ${{ steps.resume-cache.outputs.cache-hit != 'true' }}
-        uses: xu-cheng/latex-action@6549dc21effb2730855a1281407ecfcececc6c1b # 4.1.0
-        with:
-          root_file: resume/main.tex
-          work_in_root_file_dir: true
+        run: bash .github/scripts/compile-resume.sh
 
-      - name: Set up latest Node.js LTS
+      - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 'lts/*'
-          check-latest: true
+          node-version-file: '.node-version'
           package-manager-cache: false
 
       - name: Prepare Output
@@ -52,8 +49,8 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
-          npm ci
-          npx --no-install wrangler deploy --dry-run
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/wrangler deploy --dry-run
           node .github/scripts/verify-build.cjs
 
       - name: Upload static site
