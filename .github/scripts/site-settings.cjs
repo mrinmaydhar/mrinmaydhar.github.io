@@ -26,4 +26,12 @@ function workerSettings(env = process.env) {
   return { name, workersDevHost: `${name}.${subdomain}.workers.dev`, previewDomain };
 }
 
-module.exports = { hostname, workerSettings };
+function resumeFilename(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,120}\.pdf$/.test(value) ||
+      value.toLowerCase() === 'main.pdf') {
+    throw new Error('Set RESUME_PDF_FILENAME to a safe PDF filename other than main.pdf.');
+  }
+  return value;
+}
+
+module.exports = { hostname, workerSettings, resumeFilename };

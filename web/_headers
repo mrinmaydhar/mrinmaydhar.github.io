@@ -1,3 +1,6 @@
 /*
   X-Content-Type-Options: nosniff
   X-Site-Platform: cloudflare-workers
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'none'; script-src 'none'; object-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'

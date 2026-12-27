@@ -57,6 +57,27 @@ async function prepare({ github, context, core }) {
   core.setOutput('needed', needed);
 }
 
+async function identifyArtifact({ github, context, core }) {
+  const { maxBundle } = require('./site-files.cjs');
+  const { workflow_run: run, repository } = context.payload;
+  const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+    ...context.repo, run_id: run.id, name: 'static-site.json', per_page: 2,
+  });
+  const [artifact] = data.artifacts;
+  const origin = artifact?.workflow_run;
+  if (data.total_count !== 1 || !Number.isSafeInteger(artifact?.id) || artifact.id < 1 ||
+      artifact.name !== 'static-site.json' || artifact.expired !== false ||
+      !(artifact.size_in_bytes > 0 && artifact.size_in_bytes <= maxBundle) ||
+      !/^sha256:[0-9a-f]{64}$/.test(artifact.digest) ||
+      !(Date.parse(artifact.created_at) >= Date.parse(run.run_started_at)) ||
+      origin?.id !== run.id || origin.head_sha !== run.head_sha ||
+      origin.repository_id !== repository.id || origin.head_repository_id !== repository.id) {
+    throw new Error('Missing or invalid static-site bundle. Rerun the full CI Gate.');
+  }
+  core.setOutput('id', artifact.id);
+  core.setOutput('digest', artifact.digest.slice('sha256:'.length));
+}
+
 async function confirmCurrent({ github, context, env = process.env }) {
   const pr = await getPullRequest(github, context, Number(env.PR_NUMBER));
   if (!await isCurrentAndReady(github, context, pr, env.PR_HEAD)) {
@@ -76,9 +97,10 @@ async function report({ github, context, env = process.env }) {
   } else if (PREVIEW_NEEDED === 'false') {
     state = 'success';
     description = 'Documentation changes do not need a preview.';
-  } else if (PREVIEW_NEEDED === 'true' && PREVIEW_RESULT === 'success') {
+  } else if (PREVIEW_NEEDED === 'true' && PREVIEW_RESULT === 'success' &&
+      /^[0-9a-f]{64}$/.test(env.SITE_DIGEST)) {
     state = 'success';
-    description = 'Private preview deployed and verified.';
+    description = `Verified site SHA-256: ${env.SITE_DIGEST}`;
   }
 
   const { owner, repo } = context.repo;
@@ -100,4 +122,4 @@ async function isClosed({ github, context, env = process.env }) {
     pr.base.repo.id === repoId && pr.head.repo?.id === repoId;
 }
 
-module.exports = { prepare, confirmCurrent, report, isClosed };
+module.exports = { prepare, identifyArtifact, confirmCurrent, report, isClosed };

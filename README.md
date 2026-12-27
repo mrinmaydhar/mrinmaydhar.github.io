@@ -27,14 +27,17 @@ npm ci --ignore-scripts
 pdflatex -interaction=nonstopmode -halt-on-error -output-directory=resume resume/main.tex
 export RESUME_PDF_FILENAME=Resume.pdf
 node .github/scripts/prepare-site.cjs
-node .github/scripts/render-site.cjs
-npx --no-install wrangler dev
+./node_modules/.bin/wrangler dev
 ```
 
 Open the local URL that Wrangler prints. The résumé viewer is at `/resume/`.
 The build writes files to `public/`. After editing source files, repeat the
 build commands and restart the local server. Recompile the résumé if you
 changed the LaTeX source.
+
+Only files listed in [site-files.cjs](.github/scripts/site-files.cjs)
+enter the build. Keep other files outside `public/`. If an older build has
+a different set of files, move that directory aside before rebuilding.
 
 The build uses `local-build.invalid` for canonical metadata unless you set
 `SITE_DOMAIN` to a hostname before rendering. Use a hostname without a scheme
@@ -67,8 +70,9 @@ LaTeX runs when the résumé source or compiler script changes, or when the
 cache is missing. CI uses a digest-pinned TeX Live container without network
 access or a Docker socket. The viewer uses the `RESUME_PDF_FILENAME` repository variable
 for the download name. The default is `Resume.pdf`. Use letters, numbers,
-underscores, or hyphens and a lowercase `.pdf` extension. Do not use
-`main.pdf` as the value. The old `main.pdf` URL remains available.
+underscores, or hyphens (up to 120 characters) and a lowercase `.pdf`
+extension. The name `main.pdf` is reserved regardless of case. The old
+`main.pdf` URL remains available.
 After changing the variable, manually deploy the site. Monitoring may fail
 until deployment finishes.
 
