@@ -1,0 +1,4 @@
+interface:
+  display_name: "Portfolio CI"
+  short_description: "Verify portfolio checks, previews, and releases"
+  default_prompt: "Use $portfolio-ci to verify this change through CI, preview cleanup, and any production release."
