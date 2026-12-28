@@ -15,7 +15,7 @@ test('only a complete regular Markdown diff can skip a main scan', () => {
   for (const raw of [
     '', 'malformed', diff('README.md') + 'partial', diff('docs/page.mdx'),
     diff('README.md').replace(' M', ' D'), diff('AGENTS.md'), diff('.gitignore'),
-    diff('docs/hidden.cjs'), diff('docs/a.md', 'web/site.css'), diff('package-lock.json'),
+    diff('docs/hidden.cjs'), diff('docs/a.md', 'web/site.css'), diff('package-lock.json'), diff('LICENSE'),
     diff('docs/weird\nname.md'), diff('other/README.md'), diff('.github/workflows/codeql.yml'),
     diff('docs/guide.md').replace('100644 100644', '100644 100755'),
     diff('docs/link.md').replace('100644 100644', '120000 120000'),
@@ -32,7 +32,7 @@ test('only unrelated files skip both the PR build and the trusted preview', () =
     ['.github/workflows/codeql.yml', false], ['.github/workflows/monitor-site.yml', false],
     ['.github/workflows/checks.yml', true], ['.github/workflows/preview.yml', true],
     ['.github/workflows/deploy.yml', true], ['.github/scripts/changes.cjs', true],
-    ['web/index.html', true], ['resume/main.tex', true], ['docs/site.js', true],
+    ['LICENSE', true], ['web/index.html', true], ['resume/main.tex', true], ['docs/site.js', true],
     ['.agents/skills/portfolio-ci/script.js', true], ['package-lock.json', true],
     ['wrangler.json', true], ['site-worker.mjs', true], ['unknown', true],
   ]) {

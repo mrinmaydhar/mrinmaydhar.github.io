@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - 'resume/**'
+      - 'LICENSE'
       - 'package.json'
       - 'package-lock.json'
       - '.node-version'
