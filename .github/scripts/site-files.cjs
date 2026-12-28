@@ -6,7 +6,7 @@ const path = require('node:path');
 const { resumeFilename } = require('./site-settings.cjs');
 
 const webFiles = [
-  'LICENSE', '_headers', 'android-chrome-192x192.png', 'android-chrome-512x512.png',
+  '_headers', 'android-chrome-192x192.png', 'android-chrome-512x512.png',
   'apple-touch-icon.png', 'favicon-16x16.png', 'favicon-32x32.png', 'favicon.ico',
   'index.html', 'memoji.png', 'site.css', 'site.webmanifest',
 ];
@@ -15,7 +15,9 @@ const maxFile = 5 * 1024 ** 2;
 const maxBundle = 17 * 1024 ** 2;
 
 function siteFiles(filename) {
-  return [...webFiles, 'resume/index.html', 'resume/main.pdf', `resume/${resumeFilename(filename)}`].sort();
+  return [
+    'LICENSE', ...webFiles, 'resume/index.html', 'resume/main.pdf', `resume/${resumeFilename(filename)}`,
+  ].sort();
 }
 
 function requireDirectory(directory) {

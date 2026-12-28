@@ -13,6 +13,7 @@ function prepareSite(root, env) {
   requireDirectory(path.join(root, 'resume'));
 
   const files = new Map();
+  files.set('LICENSE', readRegular(path.join(root, 'LICENSE')));
   for (const name of [...webFiles, 'resume/index.html']) {
     const source = name.startsWith('resume/') ? name : `web/${name}`;
     const data = readRegular(path.join(root, source));

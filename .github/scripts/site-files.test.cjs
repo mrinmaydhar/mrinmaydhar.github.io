@@ -16,7 +16,7 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const dir of ['web', 'resume', 'docs']) fs.mkdirSync(path.join(root, dir));
-  for (const name of [...webFiles.map(name => 'web/' + name), 'resume/index.html']) {
+  for (const name of ['LICENSE', ...webFiles.map(name => 'web/' + name), 'resume/index.html']) {
     fs.copyFileSync(path.resolve(__dirname, '../..', name), path.join(root, name));
   }
   fs.writeFileSync(path.join(root, 'resume/main.pdf'), '%PDF-1.7\nexample');
@@ -42,6 +42,26 @@ test('only declared files ship and the manifest changes with content or settings
   fs.writeFileSync(path.join(output, 'old'), 'keep');
   assert.throws(() => prepareSite(root, env), /Unexpected or missing/);
   assert.equal(fs.readFileSync(path.join(output, 'old'), 'utf8'), 'keep');
+});
+
+test('the published license always comes from the repository root', t => {
+  const root = fixture(t);
+  const license = path.join(root, 'LICENSE');
+  const output = path.join(root, 'public', 'LICENSE');
+  fs.writeFileSync(path.join(root, 'web', 'LICENSE'), 'stale copy');
+  const first = prepareSite(root, env);
+  assert.deepEqual(fs.readFileSync(output), fs.readFileSync(license));
+
+  fs.appendFileSync(license, '\nUpdated notice\n');
+  const rebuilt = prepareSite(root, env);
+  assert.notEqual(digest(rebuilt), digest(first));
+  assert.deepEqual(unpackSite(rebuilt, filename).get('LICENSE'), fs.readFileSync(license));
+  assert.deepEqual(fs.readFileSync(output), fs.readFileSync(license));
+
+  fs.unlinkSync(license);
+  assert.throws(() => prepareSite(root, env), { code: 'ENOENT' });
+  fs.symlinkSync('web/LICENSE', license);
+  assert.throws(() => prepareSite(root, env), /regular file/);
 });
 
 test('build inputs and outputs must be regular files with no aliases to other paths', t => {

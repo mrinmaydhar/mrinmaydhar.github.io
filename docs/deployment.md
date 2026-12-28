@@ -28,7 +28,7 @@ Set these repository variables and production environment values in GitHub.
 | Repository variable | `CLOUDFLARE_WORKERS_DEV_SUBDOMAIN` | Account subdomain label, such as `mrinmaydhar` |
 | Repository variable, optional | `CLOUDFLARE_PREVIEW_DOMAIN` | Legacy preview hostname on the production Worker. Leave unset for a new installation. |
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | `true` when production is active |
-| Repository variable, optional | `RESUME_PDF_FILENAME` | Download filename. The default is `Resume.pdf`. See the [README](../README.md#build-and-checks) for naming rules. |
+| Repository variable, optional | `RESUME_PDF_FILENAME` | [PDF filename](#pdf-filename). Defaults to `Resume.pdf`. |
 | Environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 | Environment secret | `CLOUDFLARE_API_TOKEN` | Workers Admin for this account and Zone Read for this domain |
 
@@ -56,6 +56,13 @@ invoke the Worker. Script requests share the account's
 Above that limit HTML requests can return HTTP 429. Do not enable
 Worker-first routing for every path.
 
+### PDF filename
+
+Use 1 to 120 letters (A–Z or a–z), digits, underscores or hyphens, followed
+by lowercase `.pdf`. The build reserves `main.pdf` regardless of case to keep
+the original URL working. After changing `RESUME_PDF_FILENAME`, run a
+[manual deployment](#manual-deployment) before the next monitor check.
+
 ### Manual deployment
 
 Run **CodeQL** on `main` first if the latest commit has no full scan, the
@@ -75,18 +82,27 @@ report no findings, warnings or errors. A newer deployment run supersedes
 an old one. If a scan was incomplete, rerun both categories before retrying
 the latest release.
 
-A documentation-only merge can leave the latest full scan on an earlier
-commit. The daily monitor accepts recent reports from that commit. A
-manual release still needs a full scan of the selected commit. If the
-monitor reports stale evidence, run **CodeQL** on `main`, check both
-analyses, then run **Monitor Public Site**. Neither run publishes the site.
-
 An automatic release also requires a merge commit. The production build
 must have the same static file digest as the site verified on the PR head.
 The preview workflow must have run from the first parent of the merge.
 If the digests differ, compare the rendered pages, PDF, and repository
 variables before retrying. A confirmed manual deployment can apply changed
 settings without a PR preview. It still requires full CodeQL results.
+
+### Monitoring
+
+[Monitor Public Site](../.github/workflows/monitor-site.yml) is scheduled for
+03:17 UTC daily when production is enabled. It checks the pages and headers on
+the Worker, then the public assets, both PDF URLs and the `www` redirect.
+Cloudflare can challenge automated HTML requests on the public domain.
+Check the live pages in a browser after deployment.
+
+The monitor checks the latest full CodeQL report for each language on
+`main`. After a docs-only merge, those reports can belong to an earlier
+commit. Weekly scans refresh them. If a report is missing, incomplete,
+over eight days old or contains findings, investigate the failure. Run
+**CodeQL** on `main`, check both analyses, then run **Monitor Public Site**.
+Neither workflow deploys the site.
 
 ## Private pull request previews
 
