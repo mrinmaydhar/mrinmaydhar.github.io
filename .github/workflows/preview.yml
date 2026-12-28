@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0 # Compare the Git trees without checking out the PR.
           persist-credentials: false
 
-      - name: Find the current PR for this CI run
+      - name: Verify the current PR, protected inputs and dependency snapshots
         id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -166,6 +166,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.prepare.outputs.pr }}
           PR_HEAD: ${{ needs.prepare.outputs.head }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
           PREVIEW_NEEDED: ${{ needs.prepare.outputs.needed }}
           PREVIEW_RESULT: ${{ needs.deploy.result }}
           SITE_DIGEST: ${{ needs.deploy.outputs.digest }}

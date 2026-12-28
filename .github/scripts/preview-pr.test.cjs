@@ -38,10 +38,10 @@ function previewFixture() {
   };
   const core = { info() {}, setOutput(name, value) { outputs[name] = value; } };
   const env = {
-    PR_NUMBER: '42', PR_HEAD: head.sha, PREVIEW_NEEDED: 'true', PREVIEW_RESULT: 'success',
+    PR_NUMBER: '42', PR_HEAD: head.sha, PREPARE_RESULT: 'success', PREVIEW_NEEDED: 'true', PREVIEW_RESULT: 'success',
     SITE_DIGEST: 'd'.repeat(64),
   };
-  return { github, core, context, env, run, pr, latest, outputs, statuses, checkChanges: () => true };
+  return { github, core, context, env, run, pr, latest, outputs, statuses, checkChanges: () => true, review: async () => {} };
 }
 
 test('only the latest ready attempt can schedule, deploy or report a preview', async t => {
@@ -81,6 +81,21 @@ test('missing digest blocks an otherwise green preview', async () => {
   delete f.env.SITE_DIGEST;
   await report(f);
   assert.equal(f.statuses[0].state, 'failure');
+});
+
+test('a failed policy check blocks both deployment and a documentation exemption', async () => {
+  const f = previewFixture();
+  f.review = async () => { throw new Error('Missing comparison'); };
+  f.checkChanges = () => assert.fail('No preview decision before trusted review');
+  await assert.rejects(prepare(f), /Missing comparison/);
+  assert.deepEqual(f.outputs, { number: 42, head: f.env.PR_HEAD });
+  f.env.PREPARE_RESULT = 'failure';
+  for (const needed of ['true', 'false']) {
+    f.env.PREVIEW_NEEDED = needed;
+    f.env.PREVIEW_RESULT = needed === 'true' ? 'success' : 'skipped';
+    await report(f);
+    assert.equal(f.statuses.at(-1).state, 'failure');
+  }
 });
 
 test('only a unique current artifact from the checked PR can reach dev', async () => {
