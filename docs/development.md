@@ -66,6 +66,16 @@ Markdown under `docs/` can skip the full CodeQL scan on merge. The
 [deployment paths](../.github/workflows/deploy.yml) select production
 changes, including edits to `LICENSE`.
 
-[Renovate](../.github/renovate.json) waits seven days after a release
-before proposing an update. Check the **Dependency Dashboard** issue for
-pending versions. Patch, minor and major updates use GitHub auto-merge.
+[Renovate](../.github/renovate.json) waits seven days before proposing
+routine updates. Check the **Dependency Dashboard** for pending versions.
+Patch, minor and major updates use GitHub auto-merge.
+
+For a GitHub vulnerability alert, Renovate can open a fix immediately.
+Renovate handles the merge on a later run after the seven-day stability
+check and the required checks pass. GitHub auto-merge would not wait for
+the optional stability check.
+
+If a fix cannot wait, verify the advisory, upstream release and lockfile.
+Open a separate owner-signed PR with the smallest safe fix. Record the
+reason for early adoption, keep all checks and confirm that the alert
+closes. Leave the bot's PR under Renovate's control.

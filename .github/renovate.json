@@ -23,6 +23,9 @@
   ],
   "vulnerabilityAlerts": {
     "automerge": true,
+    "platformAutomerge": false,
+    "prCreation": "immediate",
+    "internalChecksFilter": "none",
     "minimumReleaseAge": "7 days"
   }
 }
