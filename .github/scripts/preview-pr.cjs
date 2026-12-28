@@ -1,6 +1,7 @@
 'use strict';
 
 const { inspect } = require('./changes.cjs');
+const { reviewPR } = require('./review-pr.cjs');
 
 async function getPullRequest(github, context, number) {
   const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
@@ -25,7 +26,7 @@ async function isCurrentAndReady(github, context, pr, head) {
     latest.status === 'completed' && latest.conclusion === run.conclusion;
 }
 
-async function prepare({ github, context, core, checkChanges = inspect }) {
+async function prepare({ github, context, core, checkChanges = inspect, review = reviewPR }) {
   const run = context.payload.workflow_run;
   const repoId = context.payload.repository.id;
   const head = run.head_sha;
@@ -45,10 +46,12 @@ async function prepare({ github, context, core, checkChanges = inspect }) {
   }
 
   // Use main's policy and the verified commit IDs. Never run code from the PR.
-  const needed = checkChanges('pull_request', pr.base.sha, head);
   core.setOutput('number', number);
   core.setOutput('head', head);
-  core.setOutput('needed', needed);
+  if (run.conclusion !== 'success') return;
+  await review({ github, context, pr });
+  core.info('Trusted PR policy and dependency comparison passed.');
+  core.setOutput('needed', checkChanges('pull_request', pr.base.sha, head));
 }
 
 async function identifyArtifact({ github, context, core }) {
@@ -80,7 +83,7 @@ async function confirmCurrent({ github, context, env = process.env }) {
 }
 
 async function report({ github, context, env = process.env }) {
-  const { PR_HEAD, PR_NUMBER, PREVIEW_NEEDED, PREVIEW_RESULT } = env;
+  const { PR_HEAD, PR_NUMBER, PREPARE_RESULT, PREVIEW_NEEDED, PREVIEW_RESULT } = env;
   const pr = await getPullRequest(github, context, Number(PR_NUMBER));
   if (!await isCurrentAndReady(github, context, pr, PR_HEAD)) return;
 
@@ -88,7 +91,9 @@ async function report({ github, context, env = process.env }) {
   let description = 'Preview deployment or live check failed.';
   if (context.payload.workflow_run.conclusion !== 'success') {
     description = 'CI Gate must pass before a preview can deploy.';
-  } else if (PREVIEW_NEEDED === 'false') {
+  } else if (PREPARE_RESULT !== 'success') {
+    description = 'Check the trusted PR policy, dependency comparison and artifact.';
+  } else if (PREVIEW_NEEDED === 'false' && PREVIEW_RESULT === 'skipped') {
     state = 'success';
     description = 'Verified changes outside the site. No preview needed.';
   } else if (PREVIEW_NEEDED === 'true' && PREVIEW_RESULT === 'success' &&

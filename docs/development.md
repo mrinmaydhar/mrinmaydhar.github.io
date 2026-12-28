@@ -46,6 +46,16 @@ Branch from `main` and open a draft PR. Mark it ready to start the
 Dependency review checks new vulnerabilities even in development tools.
 CodeQL scans GitHub Actions and JavaScript/TypeScript.
 
+Sign the final commit with the repository owner's key for changes to CI,
+deployment policy or tooling. For an outside contribution, review the full
+diff before signing. The [policy on main](../.github/scripts/review-pr.cjs)
+also accepts GitHub-signed Renovate updates to the listed dependency files
+and pins. A change to workflow logic needs the owner's signature.
+
+Before a preview or exemption, the trusted workflow checks every page of
+GitHub's dependency comparison again. If a snapshot is incomplete, check
+the dependency graph and rerun **CI Gate** after the snapshot arrives.
+
 For site changes, open **Private PR Preview** in the checks to see the
 [private site](deployment.md#private-pull-request-previews). Resolve review
 threads and use auto-merge with a merge commit.
