@@ -145,3 +145,18 @@ minor, and major updates. GitHub can merge an up-to-date branch as soon as
 the required checks and rules pass. Renovate groups eligible minor and
 patch updates to the CI Python packages. See the **Dependency Dashboard**
 issue for pending updates.
+
+## License and credits
+
+The [MIT License](LICENSE) covers the site code, documentation, build and
+deployment tools, and the LaTeX résumé template. Keep the copyright and
+permission notices when you distribute copies or substantial portions.
+
+**The license excludes Mrinmay Dhar's personal résumé content** in
+[main.tex](resume/main.tex) and the PDFs generated from it. It also excludes
+all site imagery, including the Memoji, app icons and favicons in [web/](web/).
+Use your own résumé content and images when you reuse this site.
+
+Mrinmay Dhar adapted [Jake's Resume Template](https://github.com/jakegut/resume)
+by Jake Gutierrez, based on [Sourabh Bajaj's template](https://github.com/sb2nov/resume).
+The build publishes a [copy of the license](web/LICENSE) with the site.
