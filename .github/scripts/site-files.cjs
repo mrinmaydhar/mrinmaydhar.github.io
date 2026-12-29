@@ -44,6 +44,34 @@ function checkOutput(directory, names) {
   for (const name of names) readRegular(path.join(directory, name));
 }
 
+// The site only needs names, local icons, colors and a display mode.
+function checkManifest(bytes, files) {
+  const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const keys = ['name', 'short_name', 'icons', 'theme_color', 'background_color', 'display'];
+  if (!manifest || Object.keys(manifest).some(key => !keys.includes(key)) ||
+      ![manifest.name, manifest.short_name].every(name => typeof name === 'string' && name.trim()) ||
+      ![manifest.theme_color, manifest.background_color].every(color =>
+        typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) ||
+      manifest.display !== 'standalone' || !Array.isArray(manifest.icons) || manifest.icons.length !== 2) {
+    throw new Error('Invalid web manifest.');
+  }
+  for (const size of [192, 512]) {
+    const sizes = `${size}x${size}`;
+    const file = `android-chrome-${sizes}.png`;
+    const icon = manifest.icons.find(item => item?.sizes === sizes);
+    if (icon?.src !== '/' + file || icon.type !== 'image/png' || Object.keys(icon).length !== 3) {
+      throw new Error('Unexpected web manifest icon.');
+    }
+    if (!files) continue;
+    const png = files.get(file);
+    // Check the PNG signature, IHDR chunk and declared dimensions.
+    if (!png || png.length < 33 || png.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
+        png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size) {
+      throw new Error(`Invalid manifest icon: ${file}`);
+    }
+  }
+}
+
 function validate(files, filename) {
   let total = 0;
   for (const [name, bytes] of files) {
@@ -58,6 +86,7 @@ function validate(files, filename) {
       throw new Error('Invalid resume PDF.');
     }
   }
+  checkManifest(files.get('site.webmanifest'), files);
   if (!files.get('resume/main.pdf').equals(files.get(`resume/${filename}`))) {
     throw new Error('The two resume files differ.');
   }
@@ -111,4 +140,4 @@ function digest(data) {
   return createHash('sha256').update(data).digest('hex');
 }
 
-module.exports = { webFiles, maxBundle, siteFiles, readRegular, requireDirectory, packSite, unpackSite, writeSite, digest };
+module.exports = { checkManifest, webFiles, maxBundle, siteFiles, readRegular, requireDirectory, packSite, unpackSite, writeSite, digest };

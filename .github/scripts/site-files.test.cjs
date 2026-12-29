@@ -44,6 +44,26 @@ test('only declared files ship and the manifest changes with content or settings
   assert.equal(fs.readFileSync(path.join(output, 'old'), 'utf8'), 'keep');
 });
 
+test('the web manifest names the site and uses both local PNG sizes', t => {
+  const root = fixture(t);
+  const file = path.join(root, 'web/site.webmanifest');
+  const original = JSON.parse(fs.readFileSync(file));
+  for (const change of [
+    m => { m.name = ' '; }, m => { delete m.short_name; }, m => { m.icons = []; },
+    m => { m.theme_color = ['#ffffff']; },
+    m => { m.icons[1] = m.icons[0]; }, m => { m.icons[0].type = 'image/svg+xml'; },
+    m => { m.icons[0].src = '//example.org/icon.png'; }, m => { m.start_url = '/other'; },
+  ]) {
+    const manifest = structuredClone(original);
+    change(manifest);
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    assert.throws(() => prepareSite(root, env), /web manifest/);
+  }
+  fs.writeFileSync(file, JSON.stringify(original));
+  fs.copyFileSync(path.join(root, 'web/android-chrome-192x192.png'), path.join(root, 'web/android-chrome-512x512.png'));
+  assert.throws(() => prepareSite(root, env), /Invalid manifest icon/);
+});
+
 test('the published license always comes from the repository root', t => {
   const root = fixture(t);
   const license = path.join(root, 'LICENSE');
@@ -93,6 +113,7 @@ test('a malformed bundle cannot create files outside the declared site', t => {
   assert.deepEqual([...files.keys()], siteFiles(filename));
   const data = value => Buffer.from(value).toString('base64');
   for (const [name, replacement, error] of [
+    ['site.webmanifest', ['site.webmanifest', data('{}')], /Invalid web manifest/],
     ['site.css', ['../outside', data('data')], /Unexpected site file/],
     ['site.css', ['_redirects', data('data')], /Unexpected site file/],
     ['site.css', ['site.css', 'AAAA?'], /Noncanonical/],
