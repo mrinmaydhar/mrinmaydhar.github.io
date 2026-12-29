@@ -26,11 +26,10 @@ Set these repository variables and production environment values in GitHub.
 | Repository variable | `SITE_DOMAIN` | Public hostname without `https://` or `www`, such as `mrinmaydhar.com` |
 | Repository variable | `CLOUDFLARE_WORKER_NAME` | Worker name, such as `mrinmaydhar-site` |
 | Repository variable | `CLOUDFLARE_WORKERS_DEV_SUBDOMAIN` | Account subdomain label, such as `mrinmaydhar` |
-| Repository variable, optional | `CLOUDFLARE_PREVIEW_DOMAIN` | Legacy preview hostname on the production Worker. Leave unset for a new installation. |
 | Repository variable | `WORKERS_PRODUCTION_ENABLED` | `true` when production is active |
 | Repository variable, optional | `RESUME_PDF_FILENAME` | [PDF filename](#pdf-filename). Defaults to `Resume.pdf`. |
 | Environment variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
-| Environment secret | `CLOUDFLARE_API_TOKEN` | Workers Admin for this account and Zone Read for this domain |
+| Environment secret | `CLOUDFLARE_API_TOKEN` | Individual Workers Editor for the production Worker only |
 
 - Keep the Workers **Free** plan and **Full (strict)** SSL mode.
 - Keep the domains for `SITE_DOMAIN` and `www.SITE_DOMAIN`, and the
@@ -38,8 +37,10 @@ Set these repository variables and production environment values in GitHub.
 - Do not add DNS Write, Cache Purge, or redirect edit permissions.
 - Keep GitHub Pages unpublished with **GitHub Actions** as its source.
 
-The deploy workflow generates the Worker name and routes from the Actions
-variables. It enables the production `workers.dev` address for the live file
+Before the first release, create the Worker and bind both custom domains in
+Cloudflare. Manage these bindings separately with an authorized administrator.
+The deploy workflow uses the existing Worker and verifies the public domains.
+It enables the production `workers.dev` address for the live file
 check. `SITE_DOMAIN` also supplies the canonical origin in the built HTML
 metadata. [wrangler.json](../wrangler.json) is the local build configuration.
 

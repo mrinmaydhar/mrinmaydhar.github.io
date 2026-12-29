@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type DEPLOY_PRODUCTION. This can change custom-domain DNS.
+        description: Type DEPLOY_PRODUCTION to publish the Worker and static assets.
         required: true
         type: string
 
