@@ -1,6 +1,28 @@
 'use strict';
 
 const { readFileSync } = require('node:fs');
+const { hostname } = require('./site-settings.cjs');
+
+async function checkSecurityContact({ core, context, fetchImpl = fetch, now = Date.now(), domain = process.env.SITE_DOMAIN }) {
+  const site = hostname(domain, 'SITE_DOMAIN');
+  const response = await fetchImpl(`https://${site}/.well-known/security.txt`, {
+    redirect: 'error', signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== 'text/plain') {
+    throw new Error('Expected a public text file at /.well-known/security.txt.');
+  }
+  const { owner, repo } = context.repo;
+  const lines = (await response.text()).split(/\r?\n/);
+  const expires = lines.filter(line => /^Expires:/i.test(line));
+  const until = Date.parse(expires[0]?.slice('Expires:'.length).trim());
+  if (!lines.includes(`Contact: https://github.com/${owner}/${repo}/security/advisories/new`) ||
+      expires.length !== 1 || !(until > now)) {
+    throw new Error('Verify the private reporting link and expiry in Cloudflare security.txt.');
+  }
+  const days = Math.ceil((until - now) / 86_400_000);
+  if (days <= 30) core.warning(`Renew Cloudflare security.txt within ${days} days.`);
+  else core.info(`Verified the security contact. It expires in ${days} days.`);
+}
 
 // Only scheduled runs count. A manual retry can otherwise hide a missing schedule.
 async function checkSchedule({ github, context, core, now = Date.now() }) {
@@ -47,4 +69,4 @@ async function checkCompiler({ core, fetchImpl = fetch }) {
   }
 }
 
-module.exports = { checkSchedule, checkCompiler };
+module.exports = { checkSchedule, checkCompiler, checkSecurityContact };

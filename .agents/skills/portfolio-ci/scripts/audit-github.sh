@@ -29,6 +29,7 @@ check /actions/permissions/selected-actions '.github_owned_allowed and (.verifie
 check /actions/permissions/workflow '.default_workflow_permissions == "read"
   and (.can_approve_pull_request_reviews == false)'
 check /actions/permissions/fork-pr-contributor-approval '.approval_policy == "all_external_contributors"'
+check /private-vulnerability-reporting '.enabled'
 check /actions/secrets '.total_count == 0'
 for env in dev production; do
   check "/environments/$env" '.deployment_branch_policy.custom_branch_policies'

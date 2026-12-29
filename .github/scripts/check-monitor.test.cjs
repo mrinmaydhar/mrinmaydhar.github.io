@@ -3,12 +3,37 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
-const { checkSchedule, checkCompiler } = require('./check-monitor.cjs');
+const { checkSchedule, checkCompiler, checkSecurityContact } = require('./check-monitor.cjs');
 
 function log() {
   const warnings = [];
   return { warnings, warning: message => warnings.push(message), info() {} };
 }
+
+test('security.txt must point to private reporting and give time to renew', async () => {
+  const core = log();
+  const contact = 'Contact: https://github.com/owner/site/security/advisories/new';
+  const expires = 'Expires: 2027-01-31T00:00:00Z';
+  const check = (body, date, options) => checkSecurityContact({
+    core, domain: 'example.com', context: { repo: { owner: 'owner', repo: 'site' } },
+    now: Date.parse(date), fetchImpl: async (url, init) => {
+      assert.equal(url, 'https://example.com/.well-known/security.txt');
+      assert.equal(init.redirect, 'error');
+      return new Response(body, options);
+    },
+  });
+  const valid = contact + '\r\n' + expires;
+  await check(valid, '2026-12-31');
+  assert.equal(core.warnings.length, 0);
+  await check(valid, '2027-01-01');
+  assert.match(core.warnings[0], /30 days/);
+  await assert.rejects(check(valid, '2027-01-31'), /expiry/);
+  for (const bad of [contact, expires, valid + '\n' + expires, valid.replace('owner', 'another')]) {
+    await assert.rejects(check(bad, '2027-01-01'), /private reporting/);
+  }
+  await assert.rejects(check(valid, '2027-01-01', { status: 404 }), /public text/);
+  await assert.rejects(check(valid, '2027-01-01', { headers: { 'content-type': 'text/html' } }), /public text/);
+});
 
 test('manual or missing runs cannot hide a late schedule, and recovery PRs can proceed', async () => {
   const context = { repo: { owner: 'owner', repo: 'site' } };

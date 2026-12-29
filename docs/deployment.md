@@ -118,6 +118,13 @@ files. A Cloudflare challenge on the first public manifest request produces
 a warning. A plain denial, invalid manifest or wrong redirect fails the check.
 After deployment, open the pages and `/site.webmanifest` in a browser.
 
+Enable GitHub private vulnerability reporting. In Cloudflare Security
+Center, set the `security.txt` contact to the repository's
+`https://github.com/OWNER/REPO/security/advisories/new` URL. The monitor
+warns 30 days before expiry. Confirm the reporting link still works
+before you renew the file. A missing, expired or incorrect contact
+fails the monitor.
+
 The monitor checks the latest full CodeQL report for each language on
 `main`. After a docs-only merge, those reports can belong to an earlier
 commit. Weekly scans refresh them. If a report is missing, incomplete,
