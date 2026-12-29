@@ -107,18 +107,17 @@ Neither workflow deploys the site.
 ## Private pull request previews
 
 For a site change on a ready PR from a repository branch, **Dev Preview**
-deploys a private Worker Preview after **CI Gate** passes. New commits
-update the same preview. Open the **Private PR Preview** status details
-to find the link.
-**Clean Up PR Preview** removes the preview when the pull request closes or
-merges. To retry cleanup, run that workflow manually from `main` with the
-pull request number.
+deploys a private Worker Preview after **CI Gate** passes. It checks both
+addresses and deletes the preview in the same job, even if a check fails.
+Open **Private PR Preview** to inspect the results. A cleanup error blocks
+the merge. Rerun **CI Gate** to retry. If a runner stops before cleanup
+and the PR has closed, run **Clean Up PR Preview** from `main` with the PR
+number. It checks that the PR is closed before deleting the preview.
 
 The workflow on `main` independently
 [compares the Git trees](../.github/scripts/changes.cjs) for the current PR.
 If the files cannot affect the site, the required status records a
-successful exemption. Cleanup still runs on close because
-an earlier commit could have created a preview. Review fork contributions
+successful exemption. Review fork contributions
 and open a PR from a repository branch to get the required preview status.
 
 The PR build tests its own Worker and Wrangler locally without Cloudflare
@@ -161,12 +160,10 @@ Gate** if the artifact expired or came from an older attempt. If you
 change the set of published files, ensure the reader on `main` can accept
 the new format before removing the old format from the build.
 
-In GitHub Actions policies, allow `pull_request_target` and
-`workflow_dispatch` for
-[cleanup-preview.yml](../.github/workflows/cleanup-preview.yml). Limit the
-allowed actors to repository maintainers and the Renovate app. The workflow
-uses code from `main` and verifies that the pull request is closed before
-deleting its preview.
+The preview needs `workflow_run` to use the protected `main` revision.
+[CI checks the exception](../.github/scripts/check-workflows.py) and
+rejects unexpected zizmor ignores. Keep manual cleanup restricted to
+maintainers. No workflow needs `pull_request_target`.
 
 If you configure a custom preview hostname, attach it to the dev Worker
 and configure TLS and Access separately. Keep zone management out of CI.

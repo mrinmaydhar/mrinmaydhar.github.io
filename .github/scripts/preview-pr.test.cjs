@@ -10,11 +10,13 @@ function previewFixture() {
   const base = { repo, ref: 'main', sha: 'c'.repeat(40) };
   const run = {
     id: 5, workflow_id: 10, run_attempt: 2, status: 'completed', conclusion: 'success',
+    event: 'pull_request', head_repository: repo, path: '.github/workflows/checks.yml',
     run_started_at: '2026-01-01T10:00:00Z',
     head_sha: head.sha, head_branch: head.ref, pull_requests: [{ number: 42, head, base }],
   };
   const context = {
     repo: { owner: 'example', repo: 'site' }, runId: 17, serverUrl: 'https://github.com',
+    eventName: 'workflow_run', ref: 'refs/heads/main', sha: base.sha,
     payload: { repository: repo, workflow_run: run },
   };
   const pr = { number: 42, state: 'open', draft: false, base: { ...base }, head: { ...head }, changed_files: 1 };
@@ -46,6 +48,12 @@ function previewFixture() {
 
 test('only the latest ready attempt can schedule, deploy or report a preview', async t => {
   for (const [description, change] of [
+    ['wrong trigger', f => { f.context.eventName = 'pull_request'; }],
+    ['wrong checkout', f => { f.context.ref = 'refs/heads/other'; }],
+    ['another workflow', f => { f.run.path = '.github/workflows/other.yml'; }],
+    ['non-PR run', f => { f.run.event = 'push'; }],
+    ['fork run', f => { f.run.head_repository = { id: 7 }; }],
+    ['stale main checkout', f => { f.context.sha = 'b'.repeat(40); }],
     ['draft', f => { f.pr.draft = true; }],
     ['new head', f => { f.pr.head.sha = 'b'.repeat(40); }],
     ['new base', f => { f.pr.base.sha = 'd'.repeat(40); }],
@@ -79,6 +87,13 @@ test('a current successful preview reports the checked head', async () => {
 test('missing digest blocks an otherwise green preview', async () => {
   const f = previewFixture();
   delete f.env.SITE_DIGEST;
+  await report(f);
+  assert.equal(f.statuses[0].state, 'failure');
+});
+
+test('a failed cleanup blocks success even with a verified digest', async () => {
+  const f = previewFixture();
+  f.env.PREVIEW_RESULT = 'failure';
   await report(f);
   assert.equal(f.statuses[0].state, 'failure');
 });

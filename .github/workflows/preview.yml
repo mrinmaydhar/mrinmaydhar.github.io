@@ -1,8 +1,8 @@
 name: Dev Preview
 
-# Only main's deployment code runs with credentials. The PR supplies static files.
-on: # zizmor: ignore[dangerous-triggers]
-  workflow_run:
+on:
+  # Keep dev secrets on main. Accept only a validated static bundle from CI Gate.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI Gate]
     types: [completed]
 
@@ -16,7 +16,7 @@ jobs:
   prepare:
     name: Identify the PR and its changes
     if: >-
-      github.event_name == 'workflow_run' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.path == '.github/workflows/checks.yml' &&
       github.event.workflow_run.head_repository.id == github.event.repository.id &&
@@ -68,7 +68,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: dev
-      url: ${{ steps.verify.outputs.url }}
+      deployment: false
     permissions:
       actions: read # Download the artifact from the CI run.
       contents: read
@@ -120,6 +120,7 @@ jobs:
           script: await require('./.github/scripts/preview-pr.cjs').confirmCurrent({github, context})
 
       - name: Prepare the preview configuration
+        id: config
         run: node .github/scripts/prepare-deployment.cjs preview
 
       - name: Deploy the Worker Preview
@@ -136,12 +137,19 @@ jobs:
             --ignore-base-config --tag "$PR_HEAD" --json > "$RUNNER_TEMP/wrangler-preview.json"
 
       - name: Check Access and compare the live files with the build
-        id: verify
         env:
           CLOUDFLARE_ACCESS_DOMAIN: ${{ vars.CLOUDFLARE_ACCESS_DOMAIN }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node .github/scripts/verify-preview.cjs
+
+      # Stay inside the per-PR lock. A failed cleanup must fail the preview.
+      - name: Delete the preview after testing
+        if: always() && steps.config.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/delete-preview.sh
 
   report:
     name: Report the preview check on the PR commit

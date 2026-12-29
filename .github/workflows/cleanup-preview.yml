@@ -1,10 +1,6 @@
 name: Clean Up PR Preview
 
-# Only code from main runs here. GitHub limits this event to this workflow.
-on: # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
+on:
   workflow_dispatch:
     inputs:
       pr_number:
@@ -17,13 +13,11 @@ permissions: {}
 jobs:
   cleanup:
     name: Delete closed PR preview
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.id == github.event.repository.id)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: workers-preview-${{ github.event.pull_request.number || inputs.pr_number }}
+      group: workers-preview-${{ inputs.pr_number }}
       cancel-in-progress: false
     environment:
       name: dev
@@ -32,7 +26,7 @@ jobs:
       contents: read
       pull-requests: read # Recheck the PR after waiting for its deployment.
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      PR_NUMBER: ${{ inputs.pr_number }}
       CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_DEV_WORKER_NAME }}
       CLOUDFLARE_WORKERS_DEV_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_DEV_SUBDOMAIN }}
       CLOUDFLARE_PREVIEW_DOMAIN: ${{ vars.CLOUDFLARE_DEV_PREVIEW_DOMAIN }}
@@ -66,14 +60,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          output="$RUNNER_TEMP/preview-cleanup.txt"
-          if ./node_modules/.bin/wrangler preview delete --config wrangler.deploy.json \
-              --name "pr-$PR_NUMBER" --skip-confirmation > "$output" 2>&1; then
-            echo "Deleted preview pr-$PR_NUMBER."
-          elif grep -Fq -- '[code: 10025]' "$output"; then
-            echo "No preview to delete for PR $PR_NUMBER."
-          else
-            cat "$output"
-            exit 1
-          fi
+        run: bash .github/scripts/delete-preview.sh

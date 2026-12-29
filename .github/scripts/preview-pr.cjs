@@ -10,6 +10,9 @@ async function getPullRequest(github, context, number) {
 
 async function isCurrentAndReady(github, context, pr, head) {
   const { repository, workflow_run: run } = context.payload;
+  if (context.eventName !== 'workflow_run' || context.ref !== 'refs/heads/main' ||
+      run.event !== 'pull_request' || run.path !== '.github/workflows/checks.yml' ||
+      !repository.id || run.head_repository?.id !== repository.id || pr.base.sha !== context.sha) return false;
   const checked = run.pull_requests.find(item => item.number === pr.number);
   if (pr.state !== 'open' || pr.draft !== false || pr.base.ref !== 'main' ||
       pr.base.repo.id !== repository.id || pr.head.repo?.id !== repository.id ||
@@ -88,7 +91,7 @@ async function report({ github, context, env = process.env }) {
   if (!await isCurrentAndReady(github, context, pr, PR_HEAD)) return;
 
   let state = 'failure';
-  let description = 'Preview deployment or live check failed.';
+  let description = 'Preview deployment, live check or cleanup failed.';
   if (context.payload.workflow_run.conclusion !== 'success') {
     description = 'CI Gate must pass before a preview can deploy.';
   } else if (PREPARE_RESULT !== 'success') {

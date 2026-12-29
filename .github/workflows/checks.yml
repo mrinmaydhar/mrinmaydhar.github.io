@@ -107,6 +107,10 @@ jobs:
         if: ${{ github.event_name == 'push' && steps.hook-cache.outputs.cache-hit != 'true' }}
         run: pre-commit install-hooks
 
+      - name: Check the trusted preview workflow and audit exceptions
+        if: github.event_name != 'push'
+        run: python -I .github/scripts/check-workflows.py
+
       - name: Run shared pre-commit checks
         if: ${{ github.event_name != 'push' }}
         env:
