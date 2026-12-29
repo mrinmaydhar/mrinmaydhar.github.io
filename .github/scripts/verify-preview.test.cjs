@@ -41,3 +41,27 @@ test('Access credentials never follow a cross-origin redirect', async () => {
   await assert.rejects(request(preview), /different origin/);
   assert.deepEqual(calls, [preview.origin]);
 });
+
+test('each request to the same preview uses the complete Access pair', async () => {
+  const paths = [];
+  const request = authenticate(preview.origin, 'client-id', 'client-secret', async (url, options) => {
+    assert.deepEqual(options.headers, {
+      'CF-Access-Client-Id': 'client-id',
+      'CF-Access-Client-Secret': 'client-secret',
+    });
+    assert.equal(options.redirect, 'manual');
+    paths.push(url.pathname);
+    return url.pathname === '/resume'
+      ? Response.redirect(new URL('/resume/', url), 301)
+      : new Response('viewer');
+  });
+  const response = await request(new URL('/resume', preview));
+  assert.equal(await response.text(), 'viewer');
+  assert.deepEqual(paths, ['/resume', '/resume/']);
+});
+
+test('a public PDF fails even when the home page requires Access', async () => {
+  await assert.rejects(verifyAccess(preview, team, async url =>
+    url.pathname === '/' ? Response.redirect(location, 302) : new Response('public PDF')
+  ), /expected Access login/);
+});

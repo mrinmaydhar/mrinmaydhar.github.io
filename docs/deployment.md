@@ -190,6 +190,13 @@ anonymous login redirect to the expected team and compares authenticated
 responses with the build. Require **Private PR Preview** in the `main`
 ruleset after the first successful private preview.
 
+Use a 90-day Access service token (2160 hours). Keep the Cloudflare
+**Expiring Service Token Alert** enabled for all tokens. It emails the
+administrator seven days before expiry. Before expiry, add a replacement
+to the dev policy alongside the old token. Update both dev secrets when
+no previews are running. Check both private URLs and cleanup on a ready
+PR before removing the old token from the policy and deleting it.
+
 The trusted workflow on `main` accepts a single `static-site.json` file
 from the current CI attempt. It checks the artifact ID, origin, size,
 digest, paths and data before using the dev token. Rerun the **entire CI
