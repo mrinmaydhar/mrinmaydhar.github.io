@@ -1,6 +1,6 @@
 'use strict';
 
-const { appendFileSync, readFileSync } = require('node:fs');
+const { readFileSync } = require('node:fs');
 const { hostname, workerSettings } = require('./site-settings.cjs');
 const verifySite = require('./verify-site.cjs');
 
@@ -52,8 +52,7 @@ function authenticate(origin, clientId, clientSecret, fetchImpl = fetch) {
 }
 
 async function main() {
-  const { CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, PR_NUMBER, RUNNER_TEMP,
-    GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
+  const { CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, PR_NUMBER, RUNNER_TEMP } = process.env;
   if (!CF_ACCESS_CLIENT_ID || !CF_ACCESS_CLIENT_SECRET) {
     throw new Error('Set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in the dev environment.');
   }
@@ -79,8 +78,6 @@ async function main() {
       fetchImpl: authenticate(url.origin, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET),
     });
   }
-  appendFileSync(GITHUB_OUTPUT, `url=${preview.href}\n`);
-  appendFileSync(GITHUB_STEP_SUMMARY, `[Open the private PR preview](${preview.href})\n`);
 }
 
 module.exports = { verifyAccess, authenticate };

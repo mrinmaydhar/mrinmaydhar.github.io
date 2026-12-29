@@ -24,7 +24,7 @@ repos:
     hooks:
       - id: zizmor
         name: Audit workflow security
-        args: [--offline, --persona, pedantic, --no-progress]
+        args: [--offline, --no-config, --persona, pedantic, --no-progress]
         files: ^\.github/workflows/.*\.ya?ml$
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 5cd68003238a7d47422b94d96a5fa492667cc92c # frozen: 0.40.0

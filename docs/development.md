@@ -35,6 +35,7 @@ python3 -m venv .venv
 python -m pip install --require-hashes --only-binary=:all: -r .github/ci-requirements.txt
 pre-commit install --install-hooks
 pre-commit run --all-files
+python -I .github/scripts/check-workflows.py
 pre-commit run gitleaks-history --hook-stage manual --all-files
 git diff --check
 ```
@@ -57,7 +58,7 @@ GitHub's dependency comparison again. If a snapshot is incomplete, check
 the dependency graph and rerun **CI Gate** after the snapshot arrives.
 
 For site changes, open **Private PR Preview** in the checks to see the
-[private site](deployment.md#private-pull-request-previews). Resolve review
+[preview results](deployment.md#private-pull-request-previews). Resolve review
 threads and use auto-merge with a merge commit.
 
 The [change check](../.github/scripts/changes.cjs) keeps the build and

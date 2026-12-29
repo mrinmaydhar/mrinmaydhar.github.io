@@ -15,6 +15,10 @@ Keep production activation, domains and credentials unchanged without approval.
   and `pre-commit run --all-files --show-diff-on-failure` for pipeline changes.
   Run `pre-commit run gitleaks-history --hook-stage manual --all-files` for
   the same history check as CI. Review redacted results locally.
+  Use the CI Python environment for `python -I .github/scripts/check-workflows.py`.
+  Audit exceptions with the pinned zizmor version and `--offline --no-config
+  --no-ignores --persona pedantic`. The trusted preview needs `workflow_run`.
+  Keep local reusable calls on `./` until actionlint supports `$/`.
 - Read [changes.cjs](../../../.github/scripts/changes.cjs) and the
   [production paths](../../../.github/workflows/deploy.yml) together.
   Replay the real base and head with `inspect('pull_request', base, head)`.
@@ -36,8 +40,9 @@ Keep production activation, domains and credentials unchanged without approval.
    on both preview addresses. Record the static SHA-256 in the status.
    The preview runs the Worker and deployment tools from the base branch.
    Test changes to those programs locally and check production after merge.
-3. On close, check **Clean Up PR Preview** for the correct PR number.
-   An earlier commit may have created a preview even on a docs-only PR.
+3. Confirm **Delete the preview after testing** in the same dev job.
+   A preview exemption needs no cleanup. For an interrupted run, retry
+   **CI Gate** or use **Clean Up PR Preview** after the PR closes.
 4. For a release, match the merge SHA, both main analyses, the preview
    workflow on the first parent, and the rebuilt static digest. Check
    **Deploy Site** and open the public home page and résumé in a browser.
