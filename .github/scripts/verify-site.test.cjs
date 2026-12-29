@@ -113,6 +113,37 @@ test('custom-domain checks require real assets even when HTML is checked separat
   })), /challenged/);
 });
 
+test('only a confirmed public manifest challenge can warn without passing the probe', async () => {
+  const manifest = '/site.webmanifest';
+  const challenge = {
+    status: 403,
+    headers: new Headers({ 'cf-mitigated': 'challenge', 'content-type': 'text/html; charset=UTF-8' }),
+  };
+  const logs = [];
+  const probe = (overrides, path = manifest) => options({
+    assetsOnly: true,
+    log: message => logs.push(message),
+    fetchImpl: async request => response(request, request.pathname === path ? overrides : {}),
+  });
+  await verifySite(probe(challenge));
+  assert.equal(logs.filter(line => line.startsWith('::warning::')).length, 1);
+  assert.equal(logs.filter(line => line.startsWith('PASS')).length, 4);
+  assert.ok(!logs.some(line => line.startsWith('PASS') && line.includes(manifest)));
+  await assert.rejects(verifySite({ ...probe(challenge), assetsOnly: false }), /challenged/);
+  await assert.rejects(verifySite(probe(challenge, '/site.css')), /challenged/);
+  await assert.rejects(verifySite(probe({ status: 403 })), /HTTP 403/);
+  await assert.rejects(verifySite(probe({ ...challenge, status: 503 })), /challenged/);
+  await assert.rejects(verifySite(probe({ ...challenge, url: 'https://other.example/' })), /Unexpected final URL/);
+  await assert.rejects(verifySite(probe({ arrayBuffer: async () => Buffer.from('{}') })), /Invalid web manifest/);
+
+  let calls = 0;
+  await assert.rejects(verifySite(options({
+    assetsOnly: true, attempts: 2, sleep: async () => {},
+    fetchImpl: async request => response(request, request.pathname === manifest
+      ? (++calls === 1 ? { status: 500 } : challenge) : {}),
+  })), /challenged/);
+});
+
 test('artifact checks verify HTML bytes, both resume URL forms, PDF, favicon, and a real 404', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'site-verification-'));
   t.after(() => rm(directory, { recursive: true }));
