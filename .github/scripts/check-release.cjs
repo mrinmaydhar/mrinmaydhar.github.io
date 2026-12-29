@@ -1,6 +1,6 @@
 'use strict';
 
-const { setTimeout: delay } = require('node:timers/promises');
+const { latestRelease } = require('./changes.cjs');
 
 const workflow = '.github/workflows/codeql.yml';
 const languages = ['actions', 'javascript-typescript'];
@@ -31,7 +31,6 @@ async function requirePreview(github, context, digest) {
   if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error('Missing release digest.');
   // An explicitly confirmed manual deployment can apply new repository variables.
   if (context.eventName === 'workflow_dispatch') return;
-  if (context.eventName !== 'push') throw new Error('Unexpected release event.');
 
   const { repo, sha, payload, serverUrl } = context;
   const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: sha });
@@ -56,44 +55,68 @@ async function requirePreview(github, context, digest) {
   }
 }
 
-// The PR report covers a diff. A release needs full results for the merged tree.
-module.exports = async function checkRelease({ github, context, core, sleep = delay, digest = process.env.SITE_DIGEST }) {
-  const { repo, sha, ref, runNumber } = context;
+// The two analysis jobs are prerequisites of this call on a push. A manual
+// deployment must find a separate completed scan. Neither path waits on a runner.
+async function releaseScan(github, context, attempt) {
+  const { repo, sha, runId, eventName, payload } = context;
+  const manual = eventName === 'workflow_dispatch';
+  if (!manual && eventName !== 'push') throw new Error('Unexpected release event.');
+  if (manual && payload.inputs?.confirm !== 'DEPLOY_PRODUCTION') {
+    throw new Error('Missing manual deployment confirmation.');
+  }
+  const { data: current } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: runId });
+  if (current.id !== runId || current.run_attempt !== attempt || current.status !== 'in_progress' ||
+      current.path !== (manual ? '.github/workflows/deploy.yml' : workflow) ||
+      current.event !== eventName || current.head_sha !== sha || current.head_branch !== 'main') {
+    throw new Error('Unexpected release workflow or attempt.');
+  }
+
+  // An older run must never undo a later manual change to deployment settings.
+  const { data: deployments } = await github.rest.actions.listWorkflowRuns({
+    ...repo, workflow_id: 'deploy.yml', event: 'workflow_dispatch', branch: 'main', per_page: 1,
+  });
+  const [latest] = deployments.workflow_runs;
+  const superseded = manual
+    ? latest?.id !== runId
+    : latest && !(Date.parse(latest.created_at) < Date.parse(current.created_at));
+  if (superseded) {
+    throw new Error('A newer manual deployment supersedes this release.');
+  }
+  if (!manual) return current;
+
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    ...repo, workflow_id: 'codeql.yml', branch: 'main', head_sha: sha,
+  });
+  const scan = data.workflow_runs.find(item =>
+    item.path === workflow && item.head_sha === sha && item.head_branch === 'main' &&
+    ['push', 'schedule', 'workflow_dispatch'].includes(item.event));
+  if (scan?.status !== 'completed' || scan.conclusion !== 'success') {
+    throw new Error('Run CodeQL on main and wait for success before deploying.');
+  }
+  return scan;
+}
+
+module.exports = async function checkRelease({
+  github, context, core, digest = process.env.SITE_DIGEST,
+  artifact = process.env.SITE_ARTIFACT, attempt = Number(process.env.GITHUB_RUN_ATTEMPT),
+  findRelease = latestRelease,
+}) {
+  const { repo, sha, ref } = context;
   if (ref !== 'refs/heads/main') throw new Error('Only main can release the site.');
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing release commit.');
+  if (!/^[1-9][0-9]*$/.test(artifact)) throw new Error('Missing build artifact ID.');
+  const scan = await releaseScan(github, context, attempt);
+  const started = Date.parse(scan.run_started_at);
+  if (!(started > Date.now() - maxAge)) throw new Error('Run CodeQL on main to refresh the release evidence.');
+  await checkReports({ github, context, core }, { sha, started });
+  await requirePreview(github, context, digest);
 
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const { data } = await github.rest.actions.listWorkflowRuns({
-      ...repo, workflow_id: 'codeql.yml', branch: 'main', head_sha: sha,
-    });
-    const run = data.workflow_runs.find(item =>
-      item.path === workflow && item.head_sha === sha && item.head_branch === 'main' &&
-      ['push', 'schedule', 'workflow_dispatch'].includes(item.event));
-    if (!run || run.status !== 'completed') {
-      core.info('Waiting for CodeQL on the release commit.');
-      await sleep(10_000);
-      continue;
-    }
-    if (run.conclusion !== 'success') throw new Error('CodeQL did not succeed on main.');
-    const started = Date.parse(run.run_started_at);
-    if (!(started > Date.now() - maxAge)) {
-      throw new Error('Run CodeQL on main to refresh the release evidence.');
-    }
-
-    await checkReports({ github, context, core }, { sha, started });
-    await requirePreview(github, context, digest);
-    core.info(`Release inputs verified for site SHA-256 ${digest}.`);
-
-    // A later documentation-only commit has no release run and cannot supersede this one.
-    const releases = await github.rest.actions.listWorkflowRuns({
-      ...repo, workflow_id: 'deploy.yml', branch: 'main', per_page: 1,
-    });
-    if (releases.data.workflow_runs[0]?.run_number !== runNumber) {
-      throw new Error('This is no longer the latest site release.');
-    }
-    return;
-  }
-  throw new Error('No completed scan for this commit. Run CodeQL on main before retrying.');
+  // A later docs merge does not supersede an automatic site release. If main
+  // advanced beyond the checkout, Git fails closed on the unknown revision.
+  const { data: branch } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
+  const latest = context.eventName === 'push' ? findRelease(branch.commit.sha) : branch.commit.sha;
+  if (latest !== sha) throw new Error('This is no longer the latest site release.');
+  core.info(`Release inputs verified for site SHA-256 ${digest}.`);
 };
 
 // A docs-only merge may postdate the last full scan. Only a release must match an exact SHA.

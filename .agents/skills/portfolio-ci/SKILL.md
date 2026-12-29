@@ -19,8 +19,8 @@ Keep production activation, domains and credentials unchanged without approval.
   Audit exceptions with the pinned zizmor version and `--offline --no-config
   --no-ignores --persona pedantic`. The trusted preview needs `workflow_run`.
   Keep local reusable calls on `./` until actionlint supports `$/`.
-- Read [changes.cjs](../../../.github/scripts/changes.cjs) and the
-  [production paths](../../../.github/workflows/deploy.yml) together.
+- Read [changes.cjs](../../../.github/scripts/changes.cjs). Compare
+  `latestRelease(merge)` with the merge SHA to predict deployment.
   Replay the real base and head with `inspect('pull_request', base, head)`.
   Replay the first parent and merge with `inspect('push', before, merge)`.
   The first result selects a build and preview. The second selects main
@@ -45,11 +45,13 @@ Keep production activation, domains and credentials unchanged without approval.
    **CI Gate** or use **Clean Up PR Preview** after the PR closes.
 4. For a release, match the merge SHA, both main analyses, the preview
    workflow on the first parent, and the rebuilt static digest. Check
-   **Deploy Site** and open the public home page and résumé in a browser.
+   **Deploy Site** inside the **CodeQL** push run. For a manual deployment
+   check the separate **Deploy Site** run. Open the home page and résumé.
    Cloudflare can challenge automated HTML requests. Keep bot protection on.
 5. If the scan is stale or incomplete, run **CodeQL** on current `main`.
    Rerun **Monitor Public Site** to verify coverage. Check whether a newer
-   release exists before retrying a failed deployment.
+   release exists before retrying. Rerun the full push workflow to refresh
+   both analyses and the build. A manual scan alone cannot deploy.
 
 ## Diagnose a delayed merge
 

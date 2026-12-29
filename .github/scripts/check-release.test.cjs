@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const checkRelease = require('./check-release.cjs');
 
 function fixture() {
-  const context = { repo: { owner: 'owner', repo: 'site' }, sha: 'a'.repeat(40), ref: 'refs/heads/main', runNumber: 2 };
+  const context = { repo: { owner: 'owner', repo: 'site' }, sha: 'a'.repeat(40), ref: 'refs/heads/main', runId: 42 };
   context.eventName = 'push';
   context.payload = { before: 'b'.repeat(40) };
   context.serverUrl = 'https://github.com';
@@ -29,19 +29,41 @@ function fixture() {
     ref: context.ref, commit_sha: context.sha, tool: { name: 'CodeQL' }, rules_count: 5,
     results_count: 0, category: `${path}:analyze/language:${language}`, created_at: new Date().toISOString(),
   }));
-  const release = { run_number: context.runNumber };
+  const current = {
+    ...scan, id: context.runId, run_attempt: 1, created_at: scan.run_started_at,
+    status: 'in_progress', conclusion: null,
+  };
+  const tip = { sha: context.sha };
+  const manualRuns = [];
+  function manual() {
+    current.path = '.github/workflows/deploy.yml';
+    current.event = context.eventName = 'workflow_dispatch';
+    context.payload.inputs = { confirm: 'DEPLOY_PRODUCTION' };
+    manualRuns.push(current);
+  }
   const github = {
     rest: {
       actions: {
-        async listWorkflowRuns({ workflow_id }) {
-          return { data: { workflow_runs: [workflow_id === 'codeql.yml' ? scan : release] } };
+        async listWorkflowRuns({ workflow_id, event }) {
+          if (workflow_id === 'codeql.yml') {
+            assert.equal(context.eventName, 'workflow_dispatch');
+            return { data: { workflow_runs: [scan] } };
+          }
+          assert.equal(workflow_id, 'deploy.yml');
+          assert.equal(event, 'workflow_dispatch');
+          return { data: { workflow_runs: manualRuns } };
         },
         async getWorkflowRun({ run_id }) {
+          if (run_id === context.runId) return { data: current };
           assert.equal(run_id, 123);
           return { data: preview };
         },
       },
       repos: {
+        async getBranch({ branch }) {
+          assert.equal(branch, 'main');
+          return { data: { commit: tip } };
+        },
         async getCommit({ ref }) {
           assert.equal(ref, context.sha);
           return { data: { parents } };
@@ -59,33 +81,46 @@ function fixture() {
       return { data: reports };
     },
   };
-  const inputs = { context, github, core: { info() {} } };
-  const verify = (sleep = async () => {}) => checkRelease({ ...inputs, sleep, digest });
+  const inputs = { context, github, artifact: '89', core: { info() {} } };
+  const verify = (findRelease = head => head) => checkRelease({ ...inputs, findRelease, digest, attempt: 1 });
   const monitor = () => checkRelease.checkFreshness(inputs);
-  return { context, scan, reports, release, parents, status, preview, verify, monitor };
+  return { inputs, context, scan, reports, current, tip, manualRuns, manual, parents, status, preview, verify, monitor };
 }
 
-test('release waits for both full analyses of the selected commit', async () => {
-  const { scan, verify } = fixture();
-  scan.status = 'in_progress';
-  let waits = 0;
-  await verify(async () => { waits++; scan.status = 'completed'; });
-  assert.equal(waits, 1);
+test('a push uses the current run and keeps a release eligible across a docs merge', async () => {
+  const f = fixture();
+  await f.verify();
+  f.tip.sha = 'e'.repeat(40);
+  await f.verify(head => {
+    assert.equal(head, f.tip.sha);
+    return f.context.sha;
+  });
+  await assert.rejects(f.verify(() => { throw new Error('Unknown revision'); }), /Unknown revision/);
 });
 
 test('release refuses stale, partial or failed evidence', async t => {
   for (const [name, change, error] of [
-    ['failed job', f => { f.scan.conclusion = 'failure'; }, /did not succeed/],
+    ['cancelled', f => { f.current.status = 'completed'; f.current.conclusion = 'cancelled'; }, /attempt/],
+    ['previous attempt', f => { f.current.run_attempt++; }, /attempt/],
+    ['wrong workflow', f => { f.current.path = 'other'; }, /workflow/],
+    ['different branch', f => { f.current.head_branch = 'dev'; }, /workflow/],
+    ['wrong run', f => { f.current.id++; }, /workflow/],
+    ['different release', f => { f.current.head_sha = 'other'; }, /workflow/],
+    ['multiple artifacts', f => { f.inputs.artifact = '89,90'; }, /artifact ID/],
     ['missing commit', f => { delete f.context.sha; }, /release commit/],
-    ['PR scan', f => { f.scan.event = 'pull_request'; }, /No completed/],
-    ['expired scan', f => { f.scan.run_started_at = '2020-01-01'; }, /refresh/],
+    ['PR scan', f => { f.current.event = 'pull_request'; }, /workflow/],
+    ['expired scan', f => { f.current.run_started_at = '2020-01-01'; }, /refresh/],
     ['wrong commit', f => { f.reports[1].commit_sha = 'other'; }, /javascript-typescript/],
     ['older attempt', f => { f.reports[0].created_at = '2020-01-01'; }, /actions/],
     ['missing category', f => { f.reports.pop(); }, /javascript-typescript/],
     ['empty analysis', f => { f.reports[0].rules_count = 0; }, /actions/],
     ['analysis error', f => { f.reports[1].error = 'failed'; }, /javascript-typescript/],
     ['finding', f => { f.reports[0].results_count = 1; }, /actions/],
-    ['newer release', f => { f.release.run_number++; }, /latest site release/],
+    ['newer release', f => { f.tip.sha = 'e'.repeat(40); }, /latest site release/],
+    ['newer manual run', f => { f.manualRuns.push({ created_at: new Date().toISOString() }); }, /newer manual/],
+    ['manual run on an old commit', f => { f.manual(); f.tip.sha = 'other'; }, /latest site release/],
+    ['manual confirmation', f => { f.manual(); delete f.context.payload.inputs; }, /confirmation/],
+    ['old manual run', f => { f.manual(); f.manualRuns.unshift({ id: 43 }); }, /newer manual/],
     ['direct push', f => { f.parents.pop(); }, /merge commit/],
     ['wrong base', f => { f.parents[0].sha = 'other'; }, /merge commit/],
     ['different site', f => { f.status.description = 'other'; }, /verified preview/],
@@ -107,11 +142,23 @@ test('release refuses stale, partial or failed evidence', async t => {
 
 test('manual releases can use changed settings but still need both fresh scans', async () => {
   const f = fixture();
-  f.context.eventName = 'workflow_dispatch';
+  f.manual();
   f.parents.length = 0;
   await f.verify();
   f.reports.pop();
   await assert.rejects(f.verify(), /javascript-typescript/);
+});
+
+test('a manual release fails immediately when the latest scan is unavailable or unsuccessful', async () => {
+  for (const change of [
+    { event: 'pull_request' }, { status: 'in_progress' }, { conclusion: 'cancelled' },
+    { conclusion: 'failure' }, { head_sha: 'other' }, { path: 'other' },
+  ]) {
+    const f = fixture();
+    f.manual();
+    Object.assign(f.scan, change);
+    await assert.rejects(f.verify(), /Run CodeQL/);
+  }
 });
 
 test('the monitor allows later docs commits but a release needs its own reports', async () => {
