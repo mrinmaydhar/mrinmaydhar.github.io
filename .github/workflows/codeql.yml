@@ -90,6 +90,8 @@ jobs:
       actions: read # Verify the workflow runs and their attempts.
       contents: read
       security-events: read # Check both full analyses before production.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     with:
       artifact: ${{ needs.build.outputs.artifact }}
       digest: ${{ needs.build.outputs.digest }}
