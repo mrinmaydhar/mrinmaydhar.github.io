@@ -48,6 +48,12 @@ jobs:
         with:
           script: await require('./.github/scripts/preview-pr.cjs').prepare({github, context, core})
 
+      - name: Check for a missed public site monitor
+        if: steps.pr.outputs.number != '' && vars.WORKERS_PRODUCTION_ENABLED == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: await require('./.github/scripts/check-monitor.cjs').checkSchedule({ github, context, core })
+
       - name: Match the artifact to this CI attempt
         if: steps.pr.outputs.needed == 'true' && github.event.workflow_run.conclusion == 'success'
         id: artifact
