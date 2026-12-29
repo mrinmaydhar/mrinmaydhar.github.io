@@ -2,6 +2,10 @@ name: Release Site
 
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: Only the production job can resolve this environment secret.
+        required: true
     inputs:
       artifact:
         type: string

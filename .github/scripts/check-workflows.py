@@ -53,6 +53,9 @@ for path in Path(".github/workflows").glob("*.y*ml"):
     if path.name == "preview.yml":
         check_preview(workflow)
     jobs = workflow["jobs"]
+    if path.name in {"codeql.yml", "deploy.yml"}:
+        require(jobs["release"].get("secrets") == {"CLOUDFLARE_API_TOKEN": "${{ secrets.CLOUDFLARE_API_TOKEN }}"},
+                "Name only the Cloudflare token when calling Release Site")
     if path.name == "codeql.yml":
         require(set(jobs["release"]["needs"]) == {"build", "analyze"} and
                 jobs["release"]["if"] == "github.event_name == 'push' && needs.build.result == 'success' "
@@ -62,6 +65,9 @@ for path in Path(".github/workflows").glob("*.y*ml"):
         require(set(workflow["on"]) == {"workflow_dispatch"} and jobs["build"]["needs"] == "authorize",
                 "A manual release requires confirmation")
     if path.name == "release.yml":
+        require(workflow["on"]["workflow_call"]["secrets"].keys() == {"CLOUDFLARE_API_TOKEN"} and
+                jobs["deploy"]["environment"]["name"] == "production" and
+                "secrets." not in str(jobs["security"]), "Limit secret use to the production job")
         require(set(workflow["on"]) == {"workflow_call"} and jobs["deploy"]["needs"] == "security" and
                 "if" not in jobs["deploy"] and "environment" not in jobs["security"] and
                 "continue-on-error" not in jobs["security"], "Check release evidence before using production")

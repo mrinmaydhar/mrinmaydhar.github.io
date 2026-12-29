@@ -78,6 +78,11 @@ also checks the merge parents and the digest from the private preview.
 The preview must have run from the first parent and its static files must
 match the production build.
 
+Both callers must name `CLOUDFLARE_API_TOKEN` in the reusable workflow
+call. Keep the value in the `production` environment. A missing mapping
+can leave the token empty even when the account ID is available.
+Do not copy the token to repository secrets or inherit all secrets.
+
 A later change to production inputs supersedes a release, even if it
 reverts the previous change. A docs-only merge does not. Check the latest
 release and any manual deployments before retrying. If an automatic scan
