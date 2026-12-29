@@ -14,16 +14,13 @@ function main() {
   config.name = name;
   if (target === 'production') {
     const site = hostname(process.env.SITE_DOMAIN, 'SITE_DOMAIN');
-    const www = hostname(`www.${site}`, 'SITE_DOMAIN with www');
-    if (previewDomain === site || previewDomain === www || previewDomain.endsWith('.workers.dev')) {
-      throw new Error('CLOUDFLARE_PREVIEW_DOMAIN must be a separate custom hostname.');
+    hostname(`www.${site}`, 'SITE_DOMAIN with www');
+    // Wrangler writes domain bindings whenever routes are present.
+    if ('routes' in config || 'route' in config || previewDomain) {
+      throw new Error('Manage production domains separately from Worker releases.');
     }
     config.workers_dev = true;
-    config.preview_urls = !previewDomain;
-    config.routes = [site, www].map(pattern => ({ pattern, custom_domain: true }));
-    if (previewDomain) {
-      config.routes.push({ pattern: previewDomain, custom_domain: true, previews_enabled: true, enabled: false });
-    }
+    config.preview_urls = true;
     if (process.env.GITHUB_OUTPUT) {
       appendFileSync(process.env.GITHUB_OUTPUT, `workers_dev_url=https://${workersDevHost}\n`);
     }
