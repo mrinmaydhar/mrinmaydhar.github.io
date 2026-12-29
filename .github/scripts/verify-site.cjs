@@ -84,20 +84,28 @@ module.exports = async function verifySite({
         const requestUrl = new URL(check.url, base);
         requestUrl.searchParams.set('site-check', `${Date.now()}-${attempt}`);
         const response = await fetchImpl(requestUrl, { signal: AbortSignal.timeout(15_000) });
-        if (response.headers.get('cf-mitigated') === 'challenge') {
-          throw new Error('Cloudflare challenged the check before it reached the site.');
-        }
-        if (response.status !== (check.status || 200)) {
-          throw new Error(`HTTP ${response.status}, expected ${check.status || 200}.`);
-        }
         const finalUrl = new URL(response.url);
         if (finalUrl.origin !== canonical.origin ||
             finalUrl.pathname !== (check.finalPath || check.url) ||
             finalUrl.search !== requestUrl.search) {
           throw new Error(`Unexpected final URL: ${response.url}`);
         }
+        const type = (response.headers.get('content-type') || '').split(';')[0].trim();
+        if (response.headers.get('cf-mitigated') === 'challenge') {
+          await response.body?.cancel();
+          // The Worker and both private previews must always serve the real manifest.
+          // A later challenge must never mask a failed response from the site.
+          if (assetsOnly && check.url === '/site.webmanifest' && attempt === 1 &&
+              response.status === 403 && type === 'text/html') {
+            log(`::warning::Cloudflare challenged ${base.origin}${check.url}. Verify the public manifest in a browser.`);
+            break;
+          }
+          throw new Error('Cloudflare challenged the check before it reached the site.');
+        }
+        if (response.status !== (check.status || 200)) {
+          throw new Error(`HTTP ${response.status}, expected ${check.status || 200}.`);
+        }
         if (check.type) {
-          const type = (response.headers.get('content-type') || '').split(';')[0].trim();
           const validType = check.type === 'image/' ? type.startsWith('image/') : type === check.type;
           if (!validType) throw new Error(`Unexpected content type: ${type || '<missing>'}`);
           if (response.headers.get('x-site-platform') !== 'cloudflare-workers') {

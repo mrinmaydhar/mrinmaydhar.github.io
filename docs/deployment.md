@@ -112,8 +112,11 @@ is still running, wait for it to finish before starting **Deploy Site**.
 [Monitor Public Site](../.github/workflows/monitor-site.yml) is scheduled for
 03:17 UTC daily when production is enabled. It checks the pages and headers on
 the Worker, then the public assets, both PDF URLs and the `www` redirect.
-Cloudflare can challenge automated HTML requests on the public domain.
-Check the live pages in a browser after deployment.
+Cloudflare can challenge automated requests for HTML and the web manifest
+on the public domain. The Worker and private previews must serve the real
+files. A Cloudflare challenge on the first public manifest request produces
+a warning. A plain denial, invalid manifest or wrong redirect fails the check.
+After deployment, open the pages and `/site.webmanifest` in a browser.
 
 The monitor checks the latest full CodeQL report for each language on
 `main`. After a docs-only merge, those reports can belong to an earlier
