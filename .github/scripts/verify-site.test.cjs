@@ -11,12 +11,13 @@ const verifySite = require('./verify-site.cjs');
 const url = 'https://example.com';
 const css = '<link rel="stylesheet" href="/site.css">';
 const files = {
-  '/': css + '<a href="/resume">Resume</a>',
+  '/': css + '<link rel="manifest" href="site.webmanifest"><a href="/resume">Resume</a>',
   '/resume/': css + '<iframe src="Mrinmay_Dhar_Resume.pdf"></iframe>',
   '/site.css': '.home {}',
   '/resume/main.pdf': '%PDF-1.7\nresume',
   '/resume/Mrinmay_Dhar_Resume.pdf': '%PDF-1.7\nresume',
   '/favicon.ico': 'favicon',
+  '/site.webmanifest': require('node:fs').readFileSync(path.join(__dirname, '../../web/site.webmanifest')),
 };
 
 function response(requestUrl, overrides = {}) {
@@ -28,12 +29,13 @@ function response(requestUrl, overrides = {}) {
     url: finalUrl.href,
     headers: new Headers({
       'content-type': finalUrl.pathname.endsWith('.pdf') ? 'application/pdf' :
+        finalUrl.pathname.endsWith('.webmanifest') ? 'application/manifest+json' :
         finalUrl.pathname.endsWith('.css') ? 'text/css' :
         finalUrl.pathname.endsWith('.ico') ? 'image/x-icon' : 'text/html',
       'x-site-platform': 'cloudflare-workers',
       'x-content-type-options': 'nosniff',
       'content-security-policy': [
-        "default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
+        "default-src 'none'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
         "frame-src 'self'", "style-src 'self'", "script-src-attr 'none'", "connect-src 'self'",
         `script-src 'nonce-${randomBytes(16).toString('base64')}' 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/`,
       ].join('; '),
@@ -90,7 +92,7 @@ test('public checks include the home page, viewer, CSS, PDFs and query-preservin
     },
   }));
   assert.deepEqual(requests.map(request => request.pathname), ['/', '/resume', '/resume/',
-    '/favicon.ico', '/site.css', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
+    '/favicon.ico', '/site.css', '/site.webmanifest', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
   assert.ok(requests.every(request => request.searchParams.has('site-check')));
 });
 
@@ -103,7 +105,7 @@ test('custom-domain checks require real assets even when HTML is checked separat
       return response(request);
     },
   }));
-  assert.deepEqual(seen, ['/favicon.ico', '/site.css', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
+  assert.deepEqual(seen, ['/favicon.ico', '/site.css', '/site.webmanifest', '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf']);
   await assert.rejects(verifySite(options({ assetsOnly: true, directory: 'public' })), /complete site/);
   await assert.rejects(verifySite(options({
     assetsOnly: true,
@@ -128,7 +130,7 @@ test('artifact checks verify HTML bytes, both resume URL forms, PDF, favicon, an
       return response(request);
     },
   }));
-  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/site.css',
+  assert.deepEqual(requests, ['/', '/resume', '/resume/', '/favicon.ico', '/site.css', '/site.webmanifest',
     '/resume/main.pdf', '/resume/Mrinmay_Dhar_Resume.pdf', '/__workers_missing_page_check__']);
 
   await assert.rejects(verifySite(options({
@@ -190,7 +192,7 @@ test('a transient network failure is logged and retried with a delay', async () 
       return response(request);
     },
   }));
-  assert.equal(calls, 8);
+  assert.equal(calls, 9);
   assert.deepEqual(delays, [5_000]);
   assert.match(logs[0], /attempt 1\/2: Network unavailable/);
 });
@@ -214,6 +216,12 @@ test('healthy assets cannot hide a broken page, missing policy or stale download
       r.headers.set(key, r.headers.get(key).replace(/'nonce-[^']+'/, "'nonce-AAAAAAAAAAAAAAAAAAAAAA=='"));
     }, /fresh script nonce/],
     ['lost nosniff', r => r.headers.delete('x-content-type-options'), /sniffing/],
+    ['missing manifest link', r => {
+      r.arrayBuffer = async () => Buffer.from(css + '<a href="/resume">Resume</a>');
+    }, /manifest link/],
+    ['invalid live manifest', r => {
+      if (r.url.includes('site.webmanifest')) r.arrayBuffer = async () => Buffer.from('{}');
+    }, /Invalid web manifest/],
     ['stale alias', r => {
       if (r.url.includes('Mrinmay_Dhar_Resume.pdf')) r.arrayBuffer = async () => Buffer.from('%PDF-stale');
     }, /aliases differ/],

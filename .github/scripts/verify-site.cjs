@@ -3,10 +3,12 @@
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { hostname, resumeFilename: checkFilename } = require('./site-settings.cjs');
+const { checkManifest } = require('./site-files.cjs');
 
 const ASSETS = [
   { url: '/favicon.ico', file: 'favicon.ico', type: 'image/' },
   { url: '/site.css', file: 'site.css', type: 'text/css' },
+  { url: '/site.webmanifest', file: 'site.webmanifest', type: 'application/manifest+json' },
   { url: '/resume/main.pdf', file: 'resume/main.pdf', type: 'application/pdf' },
 ];
 const PAGES = [
@@ -27,7 +29,7 @@ function siteUrl(value) {
 function verifyPage(check, headers, body, filename, nonces) {
   const csp = (headers.get('content-security-policy') || '').split(';').map(rule => rule.trim());
   const required = ["default-src 'none'", "script-src-attr 'none'", "connect-src 'self'", "base-uri 'none'",
-    "form-action 'none'", "frame-ancestors 'self'", "frame-src 'self'", "style-src 'self'"];
+    "form-action 'none'", "frame-ancestors 'self'", "frame-src 'self'", "style-src 'self'", "manifest-src 'self'"];
   if (required.some(rule => !csp.includes(rule)) || headers.get('referrer-policy') !== 'no-referrer') {
     throw new Error('Missing page security policy.');
   }
@@ -42,6 +44,9 @@ function verifyPage(check, headers, body, filename, nonces) {
   const marker = check.url === '/' ? 'href="/resume"' : `<iframe src="${filename}"`;
   if (!body.includes(marker) || !body.includes('href="/site.css"')) {
     throw new Error('Expected the styled home page or resume viewer.');
+  }
+  if (check.url === '/' && !body.includes('rel="manifest" href="site.webmanifest"')) {
+    throw new Error('Missing home page manifest link.');
   }
 }
 
@@ -104,6 +109,7 @@ module.exports = async function verifySite({
           const body = Buffer.from(await response.arrayBuffer());
           if (!body.length) throw new Error('The response body is empty.');
           if (expected && !body.equals(expected)) throw new Error('The response differs from the build artifact.');
+          if (check.type === 'application/manifest+json') checkManifest(body);
           if (check.type === 'text/html') verifyPage(check, response.headers, body, resumeFilename, nonces);
           if (check.type === 'application/pdf') {
             if (body.subarray(0, 5).toString() !== '%PDF-') throw new Error('The resume response is not a PDF.');
