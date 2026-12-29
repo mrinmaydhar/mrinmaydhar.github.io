@@ -50,6 +50,14 @@ jobs:
         with:
           script: await require('./.github/scripts/check-release.cjs').checkFreshness({ github, context, core })
 
+      - name: Check the public security contact and expiry
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+        with:
+          script: await require('./.github/scripts/check-monitor.cjs').checkSecurityContact({ context, core })
+
       - name: Compare the pinned TeX compiler with the public registry
         if: ${{ !cancelled() }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
