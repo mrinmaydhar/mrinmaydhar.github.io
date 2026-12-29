@@ -125,6 +125,13 @@ over eight days old or contains findings, investigate the failure. Run
 **CodeQL** on `main`, check both analyses, then run **Monitor Public Site**.
 These checks do not trigger a deployment.
 
+A ready PR warns if no scheduled monitor has succeeded in 48 hours.
+Manual retries do not reset the timer. The daily monitor also warns if
+the upstream TeX image changes or the registry check fails. Review the
+image before updating the digest in a signed PR. Neither warning blocks
+a repair. Without a PR or scheduled run, GitHub cannot report its own
+outage.
+
 ## Private pull request previews
 
 For a site change on a ready PR from a repository branch, **Dev Preview**
@@ -167,8 +174,9 @@ Use these secrets in `dev` only.
 | `CF_ACCESS_CLIENT_ID` | Client ID of the Access service token for GitHub preview checks |
 | `CF_ACCESS_CLIENT_SECRET` | Client secret of the same Access service token |
 
-In Cloudflare Access, allow Cloudflare account members and add a Service Auth
-policy for the token. Protect the dev Worker and its preview URLs before
+In Cloudflare Access, allow Cloudflare account members. Attach the Service
+Auth policy only to the dev application. Keep the service token out of
+production preview policies. Protect the dev Worker and its preview URLs before
 enabling previews. On both preview addresses, the workflow checks the
 anonymous login redirect to the expected team and compares authenticated
 responses with the build. Require **Private PR Preview** in the `main`

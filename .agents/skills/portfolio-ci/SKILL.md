@@ -47,7 +47,9 @@ Keep production activation, domains and credentials unchanged without approval.
    workflow on the first parent, and the rebuilt static digest. Check
    **Deploy Site** inside the **CodeQL** push run. For a manual deployment
    check the separate **Deploy Site** run. Open the home page and résumé.
-   Cloudflare can challenge automated HTML requests. Keep bot protection on.
+   Check the public manifest in a browser if Cloudflare challenges the
+   runner. Keep bot protection on. Repeat a page request without changing
+   the URL. Require `private, no-store` and a different CSP nonce each time.
 5. If the scan is stale or incomplete, run **CodeQL** on current `main`.
    Rerun **Monitor Public Site** to verify coverage. Check whether a newer
    release exists before retrying. Rerun the full push workflow to refresh
@@ -68,15 +70,18 @@ Keep production activation, domains and credentials unchanged without approval.
 
 ## Check for drift
 
-- Inspect `gh api repos/{owner}/{repo}/rules/branches/main` and
-  `gh api repos/{owner}/{repo}/actions/permissions`. Check strict required
-  statuses, CodeQL thresholds, SHA pins and the allowed actions. Verify
-  each environment's deployment branch policy still allows only `main`.
+- From a trusted checkout of `main`, run
+  `bash .agents/skills/portfolio-ci/scripts/audit-github.sh` with `gh`
+  and `jq`. It reads merge rules, Actions permissions, deployment policies,
+  secret names and scheduled monitor health. Check failures before making
+  changes. Keep administrator access out of Actions.
 - Confirm the dev token's resource matches the separate preview Worker and
-  has no zone grant. Inspect names and roles only. Never print secret values.
+  has no zone grant. Check that only the dev Access application accepts
+  its service token. Inspect metadata only. Never print secret values.
 - Check the Renovate dashboard for each tool. The compiler image digest in
   [compile-resume.sh](../../../.github/scripts/compile-resume.sh) needs
-  separate review. Verify its upstream source and age before changing it,
+  separate review. Check the daily monitor for digest warnings. Verify
+  the upstream source and age before changing the pin,
   then compare clean and cached PDF builds.
 - Measure job seconds from job start to completion, excluding skipped jobs.
   Report queue time and elapsed time separately for parallel jobs.
