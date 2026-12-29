@@ -63,9 +63,9 @@ threads and use auto-merge with a merge commit.
 
 The [change check](../.github/scripts/changes.cjs) keeps the build and
 preview for unknown files. Only regular, non-executable `README.md` and
-Markdown under `docs/` can skip the full CodeQL scan on merge. The
-[deployment paths](../.github/workflows/deploy.yml) select production
-changes, including edits to `LICENSE`.
+Markdown under `docs/` can skip the full CodeQL scan on merge. The same
+script selects production changes, including edits to `LICENSE`, from the
+first-parent history.
 
 [Renovate](../.github/renovate.json) waits seven days before proposing
 routine updates. Check the **Dependency Dashboard** for pending versions.

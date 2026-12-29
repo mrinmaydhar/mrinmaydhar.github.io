@@ -52,6 +52,19 @@ for path in Path(".github/workflows").glob("*.y*ml"):
     workflow = yaml.load(source, Loader=yaml.BaseLoader)  # Keep 'on' as a string.
     if path.name == "preview.yml":
         check_preview(workflow)
+    jobs = workflow["jobs"]
+    if path.name == "codeql.yml":
+        require(set(jobs["release"]["needs"]) == {"build", "analyze"} and
+                jobs["release"]["if"] == "github.event_name == 'push' && needs.build.result == 'success' "
+                                         "&& needs.analyze.result == 'success'",
+                "An automatic release requires a push, successful build and all analyses")
+    if path.name == "deploy.yml":
+        require(set(workflow["on"]) == {"workflow_dispatch"} and jobs["build"]["needs"] == "authorize",
+                "A manual release requires confirmation")
+    if path.name == "release.yml":
+        require(set(workflow["on"]) == {"workflow_call"} and jobs["deploy"]["needs"] == "security" and
+                "if" not in jobs["deploy"] and "environment" not in jobs["security"] and
+                "continue-on-error" not in jobs["security"], "Check release evidence before using production")
     calls = {job.get("uses") for job in workflow["jobs"].values()}
     for line in source.splitlines():
         if not re.search(r"#\s*zizmor:", line, re.I):

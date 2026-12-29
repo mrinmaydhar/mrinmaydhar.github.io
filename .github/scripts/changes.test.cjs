@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { inspect, required } = require('./changes.cjs');
+const { inspect, required, latestRelease, releasePaths } = require('./changes.cjs');
 
 function diff(...names) {
   return names.map(name => `:100644 100644 0123456 1234567 M\0${name}\0`).join('');
@@ -44,4 +44,12 @@ test('manual checks and unverified revisions get the full build', () => {
   assert.equal(inspect('workflow_dispatch'), true);
   assert.equal(inspect('push', '', 'a'.repeat(40)), true);
   assert.equal(inspect('pull_request', 'a'.repeat(40), 'refs/heads/main'), true);
+});
+
+test('release inputs always require a preview and both main analyses', () => {
+  for (const name of [...releasePaths, 'web/index.html', 'resume/main.tex']) {
+    assert.equal(required(diff(name), 'pull_request'), true, name);
+    assert.equal(required(diff(name), 'push'), true, name);
+  }
+  assert.throws(() => latestRelease('main'), /Missing main revision/);
 });

@@ -63,6 +63,29 @@ by lowercase `.pdf`. The build reserves `main.pdf` regardless of case to keep
 the original URL working. After changing `RESUME_PDF_FILENAME`, run a
 [manual deployment](#manual-deployment) before the next monitor check.
 
+### Release checks
+
+For a [production change](../.github/scripts/changes.cjs) on `main`,
+[CodeQL](../.github/workflows/codeql.yml) runs the build and both full
+analyses in parallel. The **Deploy Site** jobs start only after all three
+succeed. PRs, scheduled scans and manual CodeQL runs cannot deploy.
+
+[Release Site](../.github/workflows/release.yml) serializes automatic and
+manual releases. Before production credentials become available, a read-only
+job checks both full CodeQL reports for the exact commit. Each must run
+rules and report no findings, warnings or errors. An automatic release
+also checks the merge parents and the digest from the private preview.
+The preview must have run from the first parent and its static files must
+match the production build.
+
+A later change to production inputs supersedes a release, even if it
+reverts the previous change. A docs-only merge does not. Check the latest
+release and any manual deployments before retrying. If an automatic scan
+or build failed, fix the cause and rerun **all jobs** in the latest
+eligible push run. Retrying the deploy job alone can reuse stale evidence.
+If the deployed site is faulty, revert the change in a signed PR through
+the same gates. Verify the new deployment and live site.
+
 ### Manual deployment
 
 Run **CodeQL** on `main` first if the latest commit has no full scan, the
@@ -75,19 +98,9 @@ To pause deployment and monitoring, set `WORKERS_PRODUCTION_ENABLED=false`.
 The published site remains available. Get approval before changing production
 activation or deployment settings.
 
-For automatic and manual releases, the build and CodeQL can run in
-parallel. Before the production job starts, a read-only check requires
-both full CodeQL analyses for the exact commit. Each must run rules and
-report no findings, warnings or errors. A newer deployment run supersedes
-an old one. If a scan was incomplete, rerun both categories before retrying
-the latest release.
-
-An automatic release also requires a merge commit. The production build
-must have the same static file digest as the site verified on the PR head.
-The preview workflow must have run from the first parent of the merge.
-If the digests differ, compare the rendered pages, PDF, and repository
-variables before retrying. A confirmed manual deployment can apply changed
-settings without a PR preview. It still requires full CodeQL results.
+Manual deployment can apply approved settings without a PR preview.
+It requires the current `main` commit and a successful full scan. If a scan
+is still running, wait for it to finish before starting **Deploy Site**.
 
 ### Monitoring
 
@@ -102,7 +115,7 @@ The monitor checks the latest full CodeQL report for each language on
 commit. Weekly scans refresh them. If a report is missing, incomplete,
 over eight days old or contains findings, investigate the failure. Run
 **CodeQL** on `main`, check both analyses, then run **Monitor Public Site**.
-Neither workflow deploys the site.
+These checks do not trigger a deployment.
 
 ## Private pull request previews
 
